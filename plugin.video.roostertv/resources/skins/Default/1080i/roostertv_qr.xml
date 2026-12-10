@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window id="11200" type="dialog">
+    <defaultcontrol>1</defaultcontrol>
+    <controls>
+        <control type="image" id="0">
+            <posx>0</posx>
+            <posy>0</posy>
+            <width>1920</width>
+            <height>1080</height>
+            <aspectratio>stretch</aspectratio>
+        </control>
+        <control type="image" id="1">
+            <posx>700</posx>
+            <posy>90</posy>
+            <width>520</width>
+            <height>520</height>
+            <aspectratio>keep</aspectratio>
+        </control>
+        <control type="label" id="2">
+            <posx>0</posx>
+            <posy>650</posy>
+            <width>1920</width>
+            <height>60</height>
+            <align>center</align>
+            <font>font13</font>
+            <textcolor>FFFFFFFF</textcolor>
+        </control>
+        <control type="label" id="3">
+            <posx>0</posx>
+            <posy>720</posy>
+            <width>1920</width>
+            <height>40</height>
+            <align>center</align>
+            <font>font13</font>
+            <textcolor>FFB8B8B8</textcolor>
+        </control>
+        <control type="label" id="4">
+            <posx>0</posx>
+            <posy>790</posy>
+            <width>1920</width>
+            <height>40</height>
+            <align>center</align>
+            <font>font13</font>
+            <textcolor>FFD9A441</textcolor>
+        </control>
+    </controls>
+</window>

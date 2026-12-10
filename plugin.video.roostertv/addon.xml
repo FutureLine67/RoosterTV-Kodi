@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.video.roostertv" name="RoosterTV" version="1.7.1" provider-name="RoosterTV">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="default.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.service" library="service.py" start="startup"/>
+  <extension point="xbmc.addon.metadata">
+    <assets>
+      <icon>resources/icon.png</icon>
+      <fanart>resources/fanart.jpg</fanart>
+    </assets>
+    <summary lang="en_GB">RoosterTV live channels, movies and series</summary>
+    <description lang="en_GB">Plays your live channels and VOD library. Reads your Xtream playlist from your account, so live TV, movies and shows work after sign-in. Sign in with a short code or a QR picture, without typing a password on the TV. Syncs your saved account playlist into the Kodi library, with live TV, movies and shows. Saves your watch position and library changes to your account under the same title id the other RoosterTV apps use. Adds the movies and shows to the Kodi library.</description>
+    <platform>all</platform>
+    <license>GPL-2.0-only</license>
+  </extension>
+</addon>

@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings version="1">
+    <section id="plugin.video.roostertv">
+        <category id="account" label="32000">
+            <group id="1" label="32001">
+                <setting id="backend_url" type="string" label="32002" help="32003">
+                    <level>0</level>
+                    <default>https://uqdjzfhirvhkyohhgyqf.supabase.co</default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>32002</heading>
+                    </control>
+                </setting>
+                <setting id="publishable_key" type="string" label="32004" help="32005">
+                    <level>0</level>
+                    <default>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVxZGp6ZmhpcnZoa3lvaGhneXFmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1OTQ4NDYsImV4cCI6MjExMjE3MDg0Nn0.CltQkWAuVsGbXN8M37ugICsv5bDxUxLRJ383I73Dk0M</default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>32004</heading>
+                    </control>
+                </setting>
+                <setting id="email" type="string" label="32006">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>32006</heading>
+                    </control>
+                </setting>
+                <setting id="password" type="string" label="32007">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>32007</heading>
+                        <hidden>true</hidden>
+                    </control>
+                </setting>
+                <setting id="profile_id" type="integer" label="32008" help="32009">
+                    <level>0</level>
+                    <default>1</default>
+                    <constraints>
+                        <minimum>1</minimum>
+                        <step>1</step>
+                        <maximum>6</maximum>
+                    </constraints>
+                    <control type="edit" format="integer">
+                        <heading>32008</heading>
+                    </control>
+                </setting>
+                <setting id="write_progress" type="boolean" label="32010" help="32011">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
+            </group>
+        </category>
+        <category id="media" label="32012">
+            <group id="1" label="32013">
+                <setting id="addon_url" type="string" label="32014" help="32015">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>32014</heading>
+                    </control>
+                </setting>
+                <setting id="m3u_url" type="string" label="32016" help="32017">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>32016</heading>
+                    </control>
+                </setting>
+                <setting id="user_agent" type="string" label="32018" help="32019">
+                    <level>0</level>
+                    <default>VLC/3.0.20 LibVLC/3.0.20</default>
+                    <constraints>
+                        <allowempty>false</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>32018</heading>
+                    </control>
+                </setting>
+                <setting id="cache_minutes" type="integer" label="32020" help="32021">
+                    <level>0</level>
+                    <default>15</default>
+                    <constraints>
+                        <minimum>1</minimum>
+                        <step>1</step>
+                        <maximum>1440</maximum>
+                    </constraints>
+                    <control type="edit" format="integer">
+                        <heading>32020</heading>
+                    </control>
+                </setting>
+            </group>
+        </category>
+    </section>
+</settings>

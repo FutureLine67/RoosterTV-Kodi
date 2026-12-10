@@ -1,0 +1,847 @@
+# -*- coding: utf-8 -*-
+"""Menus, lists and playback for the RoosterTV Kodi add-on."""
+
+import json
+import os
+import sys
+import urllib.parse
+
+import xbmc
+import xbmcplugin
+import xbmcgui
+
+from resources.lib import account
+from resources.lib import library
+from resources.lib import login
+from resources.lib import nuvio
+from resources.lib import tmdb
+from resources.lib.nuvio import NuvioError
+
+ADDON = nuvio.ADDON
+HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 else -1
+BASE = sys.argv[0] if sys.argv else 'plugin://plugin.video.roostertv/'
+
+_ENDED = False
+
+
+def url_for(**params):
+    clean = dict((key, value) for key, value in params.items() if value not in (None, ''))
+    return BASE + '?' + urllib.parse.urlencode(clean)
+
+
+def finish(succeeded=True):
+    global _ENDED
+    if _ENDED:
+        return
+    _ENDED = True
+    try:
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=succeeded, cacheToDisc=False)
+    except Exception:
+        pass
+
+
+def note(message):
+    xbmcgui.Dialog().notification('RoosterTV', message, xbmcgui.NOTIFICATION_INFO, 4000)
+
+
+def signed_in():
+    try:
+        return nuvio.Backend().ready()
+    except Exception:
+        return False
+
+
+def live_channels():
+    """Channels of the signed-in account, else the playlist from Settings."""
+    playlist_url = nuvio.setting('m3u_url')
+    if signed_in():
+        service = account.Account()
+        try:
+            source = service.source('live')
+        except NuvioError:
+            if playlist_url:
+                return nuvio.playlist()
+            raise
+        if source:
+            return account.live_channels(service)
+        if not playlist_url:
+            raise NuvioError('Your account has no live TV source. Add one in the RoosterTV app '
+                             'or the web account.')
+    return nuvio.playlist()
+
+
+def add_folder(label, params, art=None, info=None, context=None):
+    item = xbmcgui.ListItem(label=label, offscreen=True)
+    if art:
+        item.setArt(art)
+    if info:
+        item.setInfo('video', info)
+    if context:
+        item.addContextMenuItems(context)
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(**params), item, True)
+
+
+def add_play(label, params, art=None, info=None, context=None):
+    item = xbmcgui.ListItem(label=label, offscreen=True)
+    if art:
+        item.setArt(art)
+    if info:
+        item.setInfo('video', info)
+    if context:
+        item.addContextMenuItems(context)
+    item.setProperty('IsPlayable', 'true')
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(**params), item, False)
+
+
+def note_folder(message):
+    item = xbmcgui.ListItem(label=message, offscreen=True)
+    xbmcplugin.addDirectoryItem(HANDLE, url_for(action='noop'), item, False)
+
+
+def finish_setup(message):
+    note_folder(message)
+    add_folder('Open Settings', {'action': 'settings'})
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+def fail(message):
+    note(message)
+    try:
+        xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
+    except Exception:
+        pass
+
+
+def save_playback(progress, url, duration):
+    data = dict(progress)
+    data['url'] = url
+    data['duration'] = int(duration or 0)
+    data['live'] = False
+    try:
+        with open(nuvio.profile_path('playback.json'), 'w', encoding='utf-8') as handle:
+            json.dump(data, handle)
+    except Exception:
+        pass
+
+
+def clear_playback():
+    try:
+        os.remove(nuvio.profile_path('playback.json'))
+    except Exception:
+        pass
+
+
+def resolve(url, label, art=None, live=False, resume=0, duration=0, progress=None):
+    if not url:
+        fail('This stream has no address.')
+        return
+    if live:
+        clear_playback()
+    elif progress:
+        save_playback(progress, url, duration)
+    agent = nuvio.user_agent()
+    if agent and '|' not in url:
+        url = url + '|User-Agent=' + urllib.parse.quote(agent, safe='')
+    item = xbmcgui.ListItem(label=label or 'Stream', path=url)
+    if art:
+        item.setArt({'thumb': art, 'icon': art})
+    item.setInfo('video', {'title': label or ''})
+    item.setContentLookup(False)
+    if live:
+        item.setProperty('IsLive', 'true')
+    # The backend stores milliseconds. Kodi wants seconds.
+    if resume and resume > 0:
+        seconds = int(resume / 1000)
+        item.setProperty('StartOffset', str(seconds))
+        item.setProperty('ResumeTime', str(seconds))
+    if duration and duration > 0:
+        item.setProperty('TotalTime', str(int(duration / 1000)))
+    xbmcplugin.setResolvedUrl(HANDLE, True, item)
+
+
+def _int(value):
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _int_or_none(value):
+    if value is None or value == '':
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------- live TV
+
+def favourite_key(channel):
+    if channel.get('content_id'):
+        return channel['content_id']
+    return nuvio.live_content_id(channel.get('url') or '')
+
+
+def channel_favourite_id(channel, saved):
+    key = favourite_key(channel)
+    if key and key in saved:
+        return key
+    sid = channel.get('stream_id') or nuvio.stream_id(channel.get('url') or '')
+    if sid:
+        for content_id in saved:
+            if content_id.endswith(':live:' + sid):
+                return content_id
+    return ''
+
+
+def favourite_map():
+    backend = nuvio.Backend()
+    if not backend.ready():
+        return {}
+    try:
+        rows = backend.favourites()
+    except NuvioError:
+        return {}
+    return dict((row.get('content_id'), row) for row in rows if row.get('content_id'))
+
+
+def favourite_context(channel, position, saved):
+    if channel_favourite_id(channel, saved):
+        return [('Remove from favourites', 'RunPlugin(%s)' % url_for(
+            action='fav_remove_id', id=channel_favourite_id(channel, saved)))]
+    return [('Add to favourites', 'RunPlugin(%s)' % url_for(action='fav_add', i=position))]
+
+
+def add_channel_play(position, label=None, saved=None):
+    try:
+        channel = nuvio.playlist()[position]
+    except (NuvioError, IndexError, TypeError):
+        return
+    saved = favourite_map() if saved is None else saved
+    text = label or channel.get('name') or 'Channel'
+    logo = channel.get('logo') or ''
+    if channel_favourite_id(channel, saved):
+        text = '\u2605 ' + text
+    add_play(text, {'action': 'play_channel', 'i': position},
+             art={'thumb': logo, 'icon': logo},
+             info={'title': text, 'plot': channel.get('group') or ''},
+             context=favourite_context(channel, position, saved))
+
+
+def show_groups():
+    if not signed_in() and not nuvio.setting('m3u_url'):
+        finish_setup('Sign in to your account, or add your live TV playlist link in Settings first.')
+        return
+    channels = live_channels()
+    groups = {}
+    for position, channel in enumerate(channels):
+        name = channel.get('group') or 'No group'
+        groups.setdefault(name, []).append(position)
+    for name in sorted(groups, key=lambda text: text.lower()):
+        add_folder('%s (%d)' % (name, len(groups[name])),
+                   {'action': 'channels', 'group': name})
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+def show_channels(group):
+    channels = live_channels()
+    saved = favourite_map()
+    shown = 0
+    for position, channel in enumerate(channels):
+        name = channel.get('group') or 'No group'
+        if name == group:
+            add_channel_play(position, saved=saved)
+            shown += 1
+    if not shown:
+        note_folder('This group is empty now.')
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+def find_channel():
+    if not signed_in() and not nuvio.setting('m3u_url'):
+        finish_setup('Sign in to your account, or add your live TV playlist link in Settings first.')
+        return
+    query = xbmcgui.Dialog().input('Find a channel')
+    if not query:
+        finish()
+        return
+    needle = query.lower()
+    channels = live_channels()
+    saved = favourite_map()
+    shown = 0
+    for position, channel in enumerate(channels):
+        if needle in (channel.get('name') or '').lower():
+            add_channel_play(position, saved=saved)
+            shown += 1
+            if shown >= 300:
+                break
+    if not shown:
+        note_folder('No channel matches "%s".' % query)
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+def play_channel_entry(channel):
+    try:
+        url = account.live_url(channel) if channel.get('source_id') else (channel.get('url') or '')
+    except NuvioError as error:
+        fail(str(error))
+        return
+    if not url:
+        fail('This channel has no stream link.')
+        return
+    resolve(url, channel.get('name') or 'Channel',
+            art=channel.get('logo') or '', live=True)
+
+
+def play_channel(index):
+    try:
+        channel = live_channels()[int(index)]
+    except (NuvioError, TypeError, ValueError, IndexError):
+        fail('This channel is not in your playlist any more.')
+        return
+    play_channel_entry(channel)
+
+
+def play_channel_id(sid):
+    channels = live_channels()
+    position = nuvio.channel_index(channels).get(sid)
+    if position is None:
+        fail('This channel is not in your playlist.')
+        return
+    play_channel_entry(channels[position])
+
+
+# ------------------------------------------------------- favourites and progress
+
+def show_favourites():
+    backend = nuvio.Backend()
+    if not backend.ready():
+        finish_setup('Add your account in Settings first.')
+        return
+    rows = backend.favourites()
+    channels = []
+    if signed_in() or nuvio.setting('m3u_url'):
+        try:
+            channels = live_channels()
+        except NuvioError:
+            channels = []
+    index = nuvio.channel_index(channels)
+    names = {}
+    for position, channel in enumerate(channels):
+        name = (channel.get('name') or '').strip().lower()
+        if name and name not in names:
+            names[name] = position
+    shown = 0
+    for row in rows:
+        content_id = row.get('content_id') or ''
+        if ':live:' not in content_id:
+            continue
+        key = content_id.rsplit(':live:', 1)[-1]
+        label = row.get('name') or key
+        poster = row.get('poster') or ''
+        art = {'thumb': poster, 'icon': poster}
+        context = [('Remove from favourites', 'RunPlugin(%s)' % url_for(
+            action='fav_remove_id', id=content_id))]
+        position = index.get(key)
+        if position is None:
+            position = names.get((row.get('name') or '').strip().lower())
+        if position is None:
+            add_play(label, {'action': 'play_channel_id', 'id': key}, art=art,
+                     info={'title': label}, context=context)
+        else:
+            add_play(label, {'action': 'play_channel', 'i': position}, art=art,
+                     info={'title': label}, context=context)
+        shown += 1
+    if not shown:
+        note_folder('No favourite channels yet.')
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+def read_titles():
+    data = nuvio._read_json(nuvio.profile_path('titles.json'))
+    return data if isinstance(data, dict) else {}
+
+
+def remember_title(content_id, label):
+    name = (label or '').strip()
+    if name.startswith('[') and '] ' in name:
+        name = name.split('] ', 1)[1].strip()
+    if not content_id or not name:
+        return
+    data = read_titles()
+    data[content_id] = name
+    if len(data) > 200:
+        for key in list(data)[:len(data) - 200]:
+            data.pop(key, None)
+    nuvio._write_json(nuvio.profile_path('titles.json'), data)
+
+
+def show_continue():
+    backend = nuvio.Backend()
+    if not backend.ready():
+        finish_setup('Add your account in Settings first.')
+        return
+    progress = backend.watch_progress()
+    library = {}
+    try:
+        library = backend.library_index()
+    except NuvioError:
+        library = {}
+    titles = read_titles()
+    shown = 0
+    for row in progress:
+        position = _int(row.get('position'))
+        duration = _int(row.get('duration'))
+        if duration and position and position >= duration * 0.95:
+            continue
+        content_id = row.get('content_id') or ''
+        if not content_id:
+            continue
+        meta = library.get(content_id) or {}
+        label = meta.get('name') or titles.get(content_id) or content_id
+        season = row.get('season')
+        episode = row.get('episode')
+        if season is not None and episode is not None:
+            label = '%s S%sE%s' % (label, season, episode)
+        percent = int(100 * position / duration) if duration and position else 0
+        if percent:
+            label = '[%d%%] %s' % (percent, label)
+        poster = meta.get('poster') or ''
+        art = {'thumb': poster, 'icon': poster}
+        add_play(label, {
+            'action': 'play',
+            'id': content_id,
+            'type': row.get('content_type') or 'movie',
+            'label': label,
+            'position': position,
+            'duration': duration,
+            'season': season,
+            'episode': episode,
+        }, art=art, info={'title': label})
+        shown += 1
+    if not shown:
+        note_folder('Nothing to continue yet.')
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+# ------------------------------------------------------------------ VOD
+
+def add_meta(meta, media_type):
+    if not isinstance(meta, dict):
+        return
+    ident = meta.get('id') or ''
+    if not ident:
+        return
+    name = meta.get('name') or ident
+    poster = meta.get('poster') or ''
+    art = {'poster': poster, 'thumb': poster, 'icon': poster,
+           'fanart': meta.get('background') or ''}
+    info = {
+        'title': name,
+        'plot': meta.get('description') or '',
+        'mediatype': 'movie' if media_type == 'movie' else 'tvshow',
+    }
+    year = (meta.get('releaseInfo') or '')[:4]
+    if year.isdigit():
+        info['year'] = int(year)
+    ids = meta.get('ids') if isinstance(meta.get('ids'), dict) else {}
+    imdb = meta.get('imdb_id') or meta.get('imdbId') or ids.get('imdb') or ''
+    tmdb_id = meta.get('tmdb_id') or meta.get('tmdbId') or ids.get('tmdb') or ''
+    params = {'action': 'play', 'id': ident, 'type': media_type, 'label': name}
+    if year.isdigit():
+        params['year'] = year
+    if imdb:
+        params['imdb'] = imdb
+    if tmdb_id:
+        params['tmdb'] = tmdb_id
+    context = None
+    if signed_in():
+        shared = {'id': ident, 'type': media_type, 'label': name,
+                  'year': year if year.isdigit() else '', 'poster': poster,
+                  'background': meta.get('background') or ''}
+        if imdb:
+            shared['imdb'] = imdb
+        if tmdb_id:
+            shared['tmdb'] = tmdb_id
+        context = [('Add to library', 'RunPlugin(%s)' % url_for(action='lib_add', **shared)),
+                   ('Remove from library', 'RunPlugin(%s)' % url_for(action='lib_remove', **shared))]
+    add_play(name, params, art=art, info=info, context=context)
+
+
+def show_catalogs(media_type):
+    source = None
+    if signed_in():
+        try:
+            source = account.Account().source('vod')
+        except NuvioError:
+            source = None
+    if source:
+        show_account_categories(media_type, source)
+        return
+    if nuvio.setting('addon_url'):
+        vod = nuvio.Vod()
+        catalogs = [row for row in vod.catalogs() if row.get('type') == media_type]
+        for catalog in catalogs:
+            add_folder(catalog.get('name') or catalog.get('id'),
+                       {'action': 'list', 'type': media_type, 'catalog': catalog.get('id')})
+        if not catalogs:
+            note_folder('This add-on link has no %s rows.'
+                        % ('movie' if media_type == 'movie' else 'series'))
+        xbmcplugin.setContent(HANDLE, 'movies' if media_type == 'movie' else 'tvshows')
+        finish()
+        return
+    finish_setup('Sign in to your account, or add your VODStack addon link in Settings first.')
+
+
+def show_list(media_type, catalog_id, skip):
+    if not nuvio.setting('addon_url'):
+        finish_setup('Add your VODStack addon link in Settings first.')
+        return
+    vod = nuvio.Vod()
+    metas = vod.catalog(media_type, catalog_id, skip)
+    for meta in metas:
+        add_meta(meta, media_type)
+    if len(metas) >= nuvio.PAGE:
+        add_folder('Next page', {'action': 'list', 'type': media_type,
+                                 'catalog': catalog_id, 'skip': skip + len(metas)})
+    if not metas and not skip:
+        note_folder('This row is empty.')
+    xbmcplugin.setContent(HANDLE, 'movies' if media_type == 'movie' else 'tvshows')
+    finish()
+
+
+def show_account_categories(media_type, source):
+    groups = account.categories(media_type, source=source)
+    if not groups:
+        show_account_list(media_type, '')
+        return
+    for ident, name in groups:
+        add_folder(name, {'action': 'account_list', 'type': media_type, 'category': ident,
+                          'source': source.get('id') or ''})
+    if not groups:
+        note_folder('Your account has no %s list.'
+                    % ('movie' if media_type == 'movie' else 'series'))
+    xbmcplugin.setContent(HANDLE, 'movies' if media_type == 'movie' else 'tvshows')
+    finish()
+
+
+def show_account_list(media_type, category_id, source_id=''):
+    try:
+        service = account.Account()
+        source = service.source_by_id(source_id) if source_id else service.source('vod')
+    except NuvioError:
+        source = None
+    rows = account.items(media_type, category_id, source=source) if source else []
+    for row in rows:
+        name = row.get('name') or 'Title'
+        poster = row.get('poster') or ''
+        art = {'poster': poster, 'thumb': poster, 'icon': poster}
+        info = {'title': name, 'mediatype': 'movie' if media_type == 'movie' else 'tvshow'}
+        year = (row.get('year') or '')[:4]
+        if year.isdigit():
+            info['year'] = int(year)
+        if media_type == 'movie':
+            add_play(name, {'action': 'account_play', 'kind': 'movie',
+                            'id': row.get('id'), 'ext': row.get('ext') or 'mp4',
+                            'source': source.get('id') or '', 'label': name},
+                     art=art, info=info)
+        else:
+            add_folder(name, {'action': 'account_series', 'id': row.get('id'),
+                              'source': source.get('id') or ''},
+                       art=art, info=info)
+    if not rows:
+        note_folder('This row is empty.')
+    xbmcplugin.setContent(HANDLE, 'movies' if media_type == 'movie' else 'tvshows')
+    finish()
+
+
+def show_account_series(series_id, source_id=''):
+    try:
+        service = account.Account()
+        source = service.source_by_id(source_id) if source_id else service.source('vod')
+    except NuvioError:
+        source = None
+    rows = account.episodes(series_id, source=source) if source else []
+    for row in rows:
+        label = 'S%02dE%02d - %s' % (row.get('season') or 0, row.get('episode') or 0,
+                                     row.get('title') or 'Episode')
+        poster = row.get('poster') or ''
+        add_play(label, {'action': 'account_play', 'kind': 'series',
+                         'id': row.get('id'), 'ext': row.get('ext') or 'mp4',
+                         'source': source.get('id') or '', 'label': label},
+                 art={'thumb': poster, 'icon': poster},
+                 info={'title': label, 'plot': row.get('plot') or '',
+                       'season': row.get('season'), 'episode': row.get('episode')})
+    if not rows:
+        note_folder('This show has no episodes.')
+    xbmcplugin.setContent(HANDLE, 'episodes')
+    finish()
+
+
+def play_account(kind, ident, ext, label, source_id=''):
+    try:
+        service = account.Account()
+        source = service.source_by_id(source_id) if source_id else service.source('vod')
+        if not source:
+            raise NuvioError('Your account has no on demand source.')
+        if source.get('type') == 'm3u':
+            url = account.m3u_url(source, ident, service)
+        else:
+            url = service.stream_url(source.get('id') or '', kind, ident, ext)
+        if not url:
+            raise NuvioError('This title is not in the saved playlist. Update the Kodi library again.')
+    except NuvioError as error:
+        fail(str(error))
+        return
+    resolve(url, label or 'Stream')
+
+
+def search_vod():
+    if not nuvio.setting('addon_url'):
+        finish_setup('Add your VODStack addon link in Settings first.')
+        return
+    query = xbmcgui.Dialog().input('Search movies and series')
+    if not query:
+        finish()
+        return
+    vod = nuvio.Vod()
+    found = []
+    for media_type in ('movie', 'series'):
+        found.extend((media_type, meta) for meta in vod.search(media_type, query))
+    for media_type, meta in found:
+        add_meta(meta, media_type)
+    if not found:
+        note_folder('Nothing found for "%s".' % query)
+    finish()
+
+
+def update_library():
+    if not signed_in() and not nuvio.setting('addon_url'):
+        finish_setup('Sign in to your account, or add your VODStack addon link in Settings first.')
+        return
+    result = library.sync()
+    if result is None:
+        note('Library update stopped.')
+        finish()
+        return
+    movies, shows, skipped = result
+    message = 'Added %d movies and %d shows.' % (movies, shows)
+    if skipped:
+        message += ' %d shows have no episode list.' % skipped
+    note(message + ' Kodi scans now.')
+    show_root()
+
+
+# ----------------------------------------------------------------- playback
+
+def play_vod_stream(media_type, ident, label, season=None, episode=None,
+                    resume=0, duration=0, progress_id=''):
+    vod = nuvio.Vod()
+    url = vod.stream(media_type, ident, season, episode)
+    if not url:
+        fail('No stream found for this title.')
+        return
+    progress = {
+        'content_id': progress_id or ident,
+        'content_type': media_type,
+        'season': season,
+        'episode': episode,
+    }
+    resolve(url, label, resume=resume, duration=duration, progress=progress)
+
+
+def play_item(params):
+    content_id = params.get('id') or ''
+    label = params.get('label') or content_id
+    if not content_id:
+        fail('This item has no id.')
+        return
+    if ':live:' in content_id:
+        play_channel_id(content_id.rsplit(':live:', 1)[-1])
+        return
+    remember_title(content_id, label)
+    media_type = params.get('type') or 'movie'
+    if media_type not in ('movie', 'series'):
+        media_type = 'movie'
+    progress_id = tmdb.resolve(content_id, label, params.get('year') or '', media_type,
+                               params.get('imdb') or '', params.get('tmdb') or '')
+    play_vod_stream(media_type, content_id, label,
+                    _int_or_none(params.get('season')),
+                    _int_or_none(params.get('episode')),
+                    _int(params.get('position')),
+                    _int(params.get('duration')),
+                    progress_id)
+
+
+# -------------------------------------------------------------------- root
+
+def code_login():
+    try:
+        login.sign_in()
+    except NuvioError as error:
+        note(str(error))
+        return
+    note('Signed in to your account.')
+    show_root()
+
+
+def show_root():
+    backend = nuvio.Backend()
+    add_folder('Settings', {'action': 'settings'})
+    add_folder('Sign in with code', {'action': 'codelogin'})
+    add_folder('Continue watching', {'action': 'continue'})
+    add_folder('Favourite channels', {'action': 'favourites'})
+    add_folder('Live TV', {'action': 'groups'})
+    add_folder('Find a channel', {'action': 'find'})
+    add_folder('Movies', {'action': 'catalogs', 'type': 'movie'})
+    add_folder('Series', {'action': 'catalogs', 'type': 'series'})
+    add_folder('Search movies and series', {'action': 'search'})
+    add_folder('Update Kodi library', {'action': 'library'})
+    if not (backend.ready() or nuvio.setting('m3u_url') or nuvio.setting('addon_url')):
+        note_folder('New here? Open Settings and sign in, or use Sign in with code. '
+                    'Your account has your live TV, movies and shows.')
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+def library_change(params, remove=False):
+    backend = nuvio.Backend()
+    if not backend.ready():
+        note('Add your account in Settings first.')
+        return
+    media_type = params.get('type') or 'movie'
+    if media_type not in ('movie', 'series'):
+        media_type = 'movie'
+    label = params.get('label') or params.get('id') or 'Title'
+    content_id = tmdb.resolve(params.get('id') or '', label, params.get('year') or '',
+                              media_type, params.get('imdb') or '', params.get('tmdb') or '')
+    if not content_id:
+        note('No TMDB match for this title. Add the key in the web Integrations tab first.')
+        return
+    if remove:
+        backend.remove_from_library(content_id, media_type)
+        note('Removed from your library.')
+    else:
+        backend.add_to_library(content_id, media_type, label,
+                               params.get('poster') or '', params.get('background') or '',
+                               params.get('year') or '')
+        note('Added to your library.')
+
+
+def toggle_favourite(index=None, content_id=''):
+    backend = nuvio.Backend()
+    if not backend.ready():
+        note('Add your account in Settings first.')
+        return
+    if content_id:
+        backend.remove_favourite(content_id)
+        note('Removed from favourites.')
+        xbmc.executebuiltin('Container.Refresh')
+        return
+    try:
+        channel = live_channels()[int(index)]
+    except (NuvioError, TypeError, ValueError, IndexError):
+        note('This channel is not in your playlist any more.')
+        return
+    key = favourite_key(channel)
+    if not key:
+        note('Cannot add this channel to favourites.')
+        return
+    backend.add_favourite(key, channel.get('name') or 'Channel', channel.get('logo') or '')
+    note('Added to favourites.')
+    xbmc.executebuiltin('Container.Refresh')
+
+
+def open_settings():
+    ADDON.openSettings()
+    xbmc.executebuiltin('Container.Refresh')
+
+
+def run():
+    params = {}
+    if len(sys.argv) > 2 and sys.argv[2]:
+        params = dict(urllib.parse.parse_qsl(sys.argv[2][1:]))
+    action = params.get('action') or 'root'
+    playback_actions = ('play', 'account_play', 'play_channel', 'play_channel_id')
+    notify_actions = ('fav_add', 'fav_remove_id', 'lib_add', 'lib_remove', 'codelogin')
+    try:
+        if action == 'root':
+            show_root()
+        elif action == 'groups':
+            show_groups()
+        elif action == 'channels':
+            show_channels(params.get('group') or 'No group')
+        elif action == 'find':
+            find_channel()
+        elif action == 'favourites':
+            show_favourites()
+        elif action == 'continue':
+            show_continue()
+        elif action == 'catalogs':
+            show_catalogs(params.get('type') or 'movie')
+        elif action == 'list':
+            show_list(params.get('type') or 'movie',
+                      params.get('catalog') or '', _int(params.get('skip')))
+        elif action == 'search':
+            search_vod()
+        elif action == 'library':
+            update_library()
+        elif action == 'account_list':
+            show_account_list(params.get('type') or 'movie', params.get('category') or '',
+                              params.get('source') or '')
+        elif action == 'account_series':
+            show_account_series(params.get('id') or '', params.get('source') or '')
+        elif action == 'account_play':
+            play_account(params.get('kind') or 'movie', params.get('id') or '',
+                         params.get('ext') or 'mp4', params.get('label') or '',
+                         params.get('source') or '')
+        elif action == 'play':
+            play_item(params)
+        elif action == 'play_channel':
+            play_channel(params.get('i'))
+        elif action == 'play_channel_id':
+            play_channel_id(params.get('id') or '')
+        elif action == 'fav_add':
+            toggle_favourite(params.get('i'))
+        elif action == 'fav_remove_id':
+            toggle_favourite(None, params.get('id') or '')
+        elif action == 'lib_add':
+            library_change(params)
+        elif action == 'lib_remove':
+            library_change(params, remove=True)
+        elif action == 'codelogin':
+            code_login()
+        elif action == 'settings':
+            open_settings()
+        elif action == 'noop':
+            note_folder('Nothing here.')
+            finish()
+        else:
+            show_root()
+    except NuvioError as error:
+        xbmc.log('RoosterTV add-on: %s' % error, xbmc.LOGWARNING)
+        if action in playback_actions:
+            fail(str(error))
+        elif action in notify_actions:
+            note(str(error))
+        else:
+            note_folder(str(error))
+            add_folder('Open Settings', {'action': 'settings'})
+            finish()
+    except Exception as error:
+        xbmc.log('RoosterTV add-on error: %s' % error, xbmc.LOGERROR)
+        if action in playback_actions:
+            fail('Something went wrong. %s' % error)
+        elif action in notify_actions:
+            note('Something went wrong. %s' % error)
+        else:
+            note_folder('Something went wrong. %s' % error)
+            add_folder('Open Settings', {'action': 'settings'})
+            finish()

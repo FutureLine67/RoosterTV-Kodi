@@ -1,0 +1,36 @@
+name: RoosterTV Kodi test build
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          lfs: true
+      - name: Package Kodi add-on
+        run: |
+          set -euo pipefail
+          python3 -m compileall -q plugin.video.roostertv
+          mkdir -p dist
+          git ls-files -z -- plugin.video.roostertv | xargs -0 -r zip -q dist/plugin.video.roostertv.zip
+          unzip -t dist/plugin.video.roostertv.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoosterTV-Kodi-test
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14

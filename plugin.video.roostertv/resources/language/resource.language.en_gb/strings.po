@@ -1,0 +1,96 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: RoosterTV\n"
+"Language: en_GB\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "#32000"
+msgid "Account"
+msgstr "Account"
+
+msgctxt "#32001"
+msgid "RoosterTV account"
+msgstr "RoosterTV account"
+
+msgctxt "#32002"
+msgid "Backend URL"
+msgstr "Backend URL"
+
+msgctxt "#32003"
+msgid "The RoosterTV backend address. It is already filled. Change it only for your own backend."
+msgstr "The RoosterTV backend address. It is already filled. Change it only for your own backend."
+
+msgctxt "#32004"
+msgid "Publishable key"
+msgstr "Publishable key"
+
+msgctxt "#32005"
+msgid "The public key of the RoosterTV backend. It is already filled."
+msgstr "The public key of the RoosterTV backend. It is already filled."
+
+msgctxt "#32006"
+msgid "Account email"
+msgstr "Account email"
+
+msgctxt "#32007"
+msgid "Account password"
+msgstr "Account password"
+
+msgctxt "#32008"
+msgid "Profile number"
+msgstr "Profile number"
+
+msgctxt "#32009"
+msgid "Profile on your account. 1 is the first profile."
+msgstr "Profile on your account. 1 is the first profile."
+
+msgctxt "#32010"
+msgid "Save watch progress"
+msgstr "Save watch progress"
+
+msgctxt "#32011"
+msgid "Send the watch position to your account, so it shows in Continue watching on your other devices."
+msgstr "Send the watch position to your account, so it shows in Continue watching on your other devices."
+
+msgctxt "#32012"
+msgid "Media links"
+msgstr "Media links"
+
+msgctxt "#32013"
+msgid "Links"
+msgstr "Links"
+
+msgctxt "#32014"
+msgid "VODStack addon link"
+msgstr "VODStack addon link"
+
+msgctxt "#32015"
+msgid "The manifest link that ends in /manifest.json. Optional. Your account sources are used when it is empty."
+msgstr "The manifest link that ends in /manifest.json. Optional. Your account sources are used when it is empty."
+
+msgctxt "#32016"
+msgid "Live TV playlist link"
+msgstr "Live TV playlist link"
+
+msgctxt "#32017"
+msgid "Your IPTV M3U link, with the username and password inside it. Optional when your account has a live TV source."
+msgstr "Your IPTV M3U link, with the username and password inside it. Optional when your account has a live TV source."
+
+msgctxt "#32018"
+msgid "User-Agent"
+msgstr "User-Agent"
+
+msgctxt "#32019"
+msgid "Some providers refuse other agents. Leave as is if streams work."
+msgstr "Some providers refuse other agents. Leave as is if streams work."
+
+msgctxt "#32020"
+msgid "Playlist cache (minutes)"
+msgstr "Playlist cache (minutes)"
+
+msgctxt "#32021"
+msgid "How long to keep the channel list before it downloads again."
+msgstr "How long to keep the channel list before it downloads again."
