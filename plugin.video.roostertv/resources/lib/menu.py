@@ -693,8 +693,70 @@ def code_login():
     show_root()
 
 
+def show_local(edit=False):
+    import re
+    backend = nuvio.Backend()
+    if not backend.ready():
+        finish_setup('Sign in to RoosterTV to open Local.')
+        return
+    profile = str(backend.profile)
+    if not re.fullmatch('[1-6]', profile):
+        note_folder('Select a profile in Settings.')
+        finish()
+        return
+    url = 'https://roostertv-app.nolanslab.cc/api/local-channels?profile=' + profile
+    headers = {'Authorization': 'Bearer ' + backend.token()}
+    if edit:
+        zip_code = xbmcgui.Dialog().input('Save ZIP for this profile', type=xbmcgui.INPUT_NUMERIC)
+        if zip_code:
+            if not re.fullmatch('[0-9]{5}', zip_code):
+                note('Enter a five-digit ZIP.')
+            else:
+                import urllib.request
+                headers['Content-Type'] = 'application/json'
+                headers['User-Agent'] = nuvio.user_agent()
+                request = urllib.request.Request(url, data=json.dumps({'zip': zip_code}).encode(),
+                                                 headers=headers, method='PUT')
+                try:
+                    with urllib.request.urlopen(request, timeout=25) as response:
+                        data = json.load(response)
+                    if not data.get('saved'):
+                        note('The ZIP was not saved. Please retry.')
+                except (OSError, ValueError):
+                    note('Could not update the ZIP.')
+    market = nuvio.fetch(url, headers=headers)
+    add_folder('Edit ZIP · ' + (market.get('zip') or 'Not set'), {'action': 'local_edit'})
+    if market.get('stations'):
+        channels = live_channels()
+        available = []
+        for index, channel in enumerate(channels):
+            text = ((channel.get('name') or '') + ' ' + (channel.get('tvg_id') or '')).upper()
+            available.append((index, channel, text, set(re.findall('[A-Z0-9]+', text))))
+        for station in market['stations']:
+            call = station.get('callsign', '').upper().split('-')[0]
+            city = station.get('location', '').split(',')[0].upper()
+            for feed in [station] + [s for s in station.get('subchannels', []) if s.get('network') != station.get('network')]:
+                network = feed.get('network', '').upper()
+                label = '{}  {} · {}'.format(feed.get('channel', ''), network, call)
+                found = False
+                for index, channel, text, words in available:
+                    exact = len(call) >= 3 and call in words
+                    affiliate = network in words or (' ' in network and network in text)
+                    if not ((feed is station and exact) or (affiliate and (exact or (len(city) > 2 and city in text)))):
+                        continue
+                    found = True
+                    logo = channel.get('logo') or ''
+                    add_play(label + '  |  ' + channel.get('name', ''), {'action': 'play_channel', 'i': index},
+                             art={'thumb': logo, 'icon': logo})
+                if not found:
+                    note_folder(label + '  |  No matching feed')
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
 def show_root():
     backend = nuvio.Backend()
+    add_folder('Local', {'action': 'local'})
     add_folder('Settings', {'action': 'settings'})
     add_folder('Sign in with code', {'action': 'codelogin'})
     add_folder('Continue watching', {'action': 'continue'})
@@ -840,6 +902,8 @@ def run():
             if not params:
                 play_opening()
             show_root()
+        elif action in ('local', 'local_edit'):
+            show_local(action == 'local_edit')
         elif action == 'groups':
             show_groups()
         elif action == 'channels':
