@@ -135,8 +135,8 @@ class Backend(object):
     """Self-host backend: sign-in, watch progress and library items."""
 
     def __init__(self):
-        self.url = setting('backend_url', DEFAULT_BACKEND_URL).rstrip('/')
-        self.key = setting('publishable_key', DEFAULT_PUBLISHABLE_KEY)
+        self.url = 'https://roostertv-api.nolanslab.cc'
+        self.key = DEFAULT_PUBLISHABLE_KEY
         self.profile = setting('profile_id', '1')
 
     def configured(self):

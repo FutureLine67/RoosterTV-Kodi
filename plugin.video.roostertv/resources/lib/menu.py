@@ -150,6 +150,7 @@ def resolve(url, label, art=None, live=False, resume=0, duration=0, progress=Non
     item.setContentLookup(False)
     if live:
         item.setProperty('IsLive', 'true')
+        item.setProperty('RoosterTV.Live', 'true')
     # The backend stores milliseconds. Kodi wants seconds.
     if resume and resume > 0:
         seconds = int(resume / 1000)
@@ -759,9 +760,72 @@ def toggle_favourite(index=None, content_id=''):
     xbmc.executebuiltin('Container.Refresh')
 
 
+def send_feedback():
+    dialog = xbmcgui.Dialog()
+    choices = ['Bug', 'Suggestion']
+    index = dialog.select('Suggestions & Bugs', choices)
+    if index < 0:
+        return
+    text = dialog.input('Private report (8–2000 characters, no credentials or links)').strip()
+    if not text:
+        return
+    if not 8 <= len(text) <= 2000:
+        note('Please enter 8 to 2000 characters.')
+        return
+    if not dialog.yesno('RoosterTV', 'Queue this private GitHub issue for hourly delivery?'):
+        return
+    try:
+        token = nuvio.Backend().token()
+        nuvio.fetch('https://roostertv.nolanslab.cc/api/feedback',
+                    headers={'Authorization': 'Bearer ' + token},
+                    data={'platform': 'Kodi', 'message': text, 'kind': choices[index]})
+        note('Queued for hourly delivery.')
+    except NuvioError:
+        note('Could not send. Check your sign-in and remove private details.')
+
+
 def open_settings():
     ADDON.openSettings()
     xbmc.executebuiltin('Container.Refresh')
+
+
+def play_opening():
+    """Play only on entry to the add-on, never for a widget or an active stream."""
+    try:
+        if not xbmc.getCondVisibility('Window.IsActive(videos)'):
+            return
+        player = xbmc.Player()
+        if player.isPlaying():
+            return
+        window = xbmcgui.Window(10000)
+        key = 'plugin.video.roostertv.opening'
+        now = time.monotonic()
+        previous = float(window.getProperty(key) or 0)
+        if previous and 0 <= now - previous < 30:
+            return
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rooster-tv-opening.mp4')
+        path = os.path.normpath(path)
+        if not os.path.isfile(path):
+            return
+        window.setProperty(key, str(now))
+        item = xbmcgui.ListItem(label='RoosterTV', path=path)
+        item.setContentLookup(False)
+        item.setMimeType('video/mp4')
+        player.play(path, item, windowed=False)
+        # Bound the startup wait and never stop a channel selected during playback.
+        monitor = xbmc.Monitor()
+        started = False
+        while time.monotonic() - now < 6 and not monitor.waitForAbort(0.1):
+            if player.isPlayingVideo():
+                if player.getPlayingFile() != path:
+                    return
+                started = True
+            elif started or time.monotonic() - now > 2:
+                return
+        if started and player.isPlayingVideo() and player.getPlayingFile() == path:
+            player.stop()
+    except Exception as exc:
+        xbmc.log('RoosterTV opening unavailable: %s' % exc, xbmc.LOGDEBUG)
 
 
 def run():
@@ -773,6 +837,8 @@ def run():
     notify_actions = ('fav_add', 'fav_remove_id', 'lib_add', 'lib_remove', 'codelogin')
     try:
         if action == 'root':
+            if not params:
+                play_opening()
             show_root()
         elif action == 'groups':
             show_groups()
@@ -818,6 +884,8 @@ def run():
             library_change(params, remove=True)
         elif action == 'codelogin':
             code_login()
+        elif action == 'feedback':
+            send_feedback()
         elif action == 'settings':
             open_settings()
         elif action == 'noop':

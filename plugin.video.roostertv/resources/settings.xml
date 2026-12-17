@@ -3,25 +3,13 @@
     <section id="plugin.video.roostertv">
         <category id="account" label="32000">
             <group id="1" label="32001">
-                <setting id="backend_url" type="string" label="32002" help="32003">
+                
+                
+                <setting id="live_buffer" type="integer" label="Live TV startup buffer (seconds)">
                     <level>0</level>
-                    <default>https://uqdjzfhirvhkyohhgyqf.supabase.co</default>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <control type="edit" format="string">
-                        <heading>32002</heading>
-                    </control>
-                </setting>
-                <setting id="publishable_key" type="string" label="32004" help="32005">
-                    <level>0</level>
-                    <default>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVxZGp6ZmhpcnZoa3lvaGhneXFmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1OTQ4NDYsImV4cCI6MjExMjE3MDg0Nn0.CltQkWAuVsGbXN8M37ugICsv5bDxUxLRJ383I73Dk0M</default>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <control type="edit" format="string">
-                        <heading>32004</heading>
-                    </control>
+                    <default>0</default>
+                    <constraints><minimum>0</minimum><step>1</step><maximum>15</maximum></constraints>
+                    <control type="spinner" format="integer"/>
                 </setting>
                 <setting id="email" type="string" label="32006">
                     <level>0</level>
@@ -106,6 +94,15 @@
                     <control type="edit" format="integer">
                         <heading>32020</heading>
                     </control>
+                </setting>
+            </group>
+        </category>
+        <category id="feedback" label="Suggestions &amp; Bugs">
+            <group id="1">
+                <setting id="submit_feedback" type="action" label="Send a private report">
+                    <level>0</level>
+                    <data>RunPlugin(plugin://plugin.video.roostertv/?action=feedback)</data>
+                    <control type="button" format="action"><close>true</close></control>
                 </setting>
             </group>
         </category>
