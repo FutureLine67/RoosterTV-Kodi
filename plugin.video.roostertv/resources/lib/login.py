@@ -23,11 +23,11 @@ WAIT_SECONDS = 300
 
 
 def _backend_url():
-    return nuvio.setting('backend_url', nuvio.DEFAULT_BACKEND_URL).rstrip('/')
+    return nuvio.DEFAULT_BACKEND_URL
 
 
 def _key():
-    return nuvio.setting('publishable_key', nuvio.DEFAULT_PUBLISHABLE_KEY)
+    return nuvio.DEFAULT_PUBLISHABLE_KEY
 
 
 def _rpc(name, payload):

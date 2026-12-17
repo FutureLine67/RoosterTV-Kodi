@@ -56,12 +56,12 @@ msgid "Send the watch position to your account, so it shows in Continue watching
 msgstr "Send the watch position to your account, so it shows in Continue watching on your other devices."
 
 msgctxt "#32012"
-msgid "Media links"
-msgstr "Media links"
+msgid "Content & Discovery"
+msgstr "Content & Discovery"
 
 msgctxt "#32013"
-msgid "Links"
-msgstr "Links"
+msgid "IPTV and add-ons"
+msgstr "IPTV and add-ons"
 
 msgctxt "#32014"
 msgid "VODStack addon link"
@@ -72,8 +72,8 @@ msgid "The manifest link that ends in /manifest.json. Optional. Your account sou
 msgstr "The manifest link that ends in /manifest.json. Optional. Your account sources are used when it is empty."
 
 msgctxt "#32016"
-msgid "Live TV playlist link"
-msgstr "Live TV playlist link"
+msgid "Local IPTV playlist (M3U)"
+msgstr "Local IPTV playlist (M3U)"
 
 msgctxt "#32017"
 msgid "Your IPTV M3U link, with the username and password inside it. Optional when your account has a live TV source."

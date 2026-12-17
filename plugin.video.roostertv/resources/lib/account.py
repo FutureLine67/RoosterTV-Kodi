@@ -42,17 +42,28 @@ class Account(object):
     def _stamp(self, value):
         return '%s|%s|%s' % (self.backend.url, self.backend.profile, value)
 
-    def sources(self):
-        stamp = self._stamp('sources')
-        cached = nuvio.cache_get('account_sources', SOURCES_TTL, stamp)
+    def sources(self, refresh=False):
+        identity = hashlib.sha256(self.backend.token().encode('utf-8')).hexdigest()
+        stamp = self._stamp('sources:' + identity)
+        cached = None if refresh else nuvio.cache_get('account_sources', SOURCES_TTL, stamp)
         if cached is not None:
             return cached
-        answer = self.api('/playlists')
+        answer = self.api('/playlists', timeout=12)
         rows = answer.get('playlists') if isinstance(answer, dict) else None
-        rows = [row for row in rows if isinstance(row, dict) and row.get('id')] \
-            if isinstance(rows, list) else []
+        if not isinstance(rows, list):
+            raise NuvioError('Could not read the account playlists.')
+        rows = [row for row in rows if isinstance(row, dict) and row.get('id')]
         nuvio.cache_put('account_sources', rows, stamp)
         return rows
+
+    def add_playlist(self, data):
+        answer = nuvio.fetch(self.backend.url + CLOUD_PATH + '/playlists',
+                             headers={'apikey': self.backend.key,
+                                      'Authorization': 'Bearer ' + self.backend.token()},
+                             data=data)
+        if not isinstance(answer, dict) or not answer.get('playlist'):
+            raise NuvioError('Could not save the playlist.')
+        nuvio.cache_put('account_sources', None)
 
     def source(self, want):
         """The first enabled source that can supply live TV or on demand."""

@@ -18,7 +18,7 @@ from resources.lib import m3u
 ADDON_ID = 'plugin.video.roostertv'
 ADDON = xbmcaddon.Addon(ADDON_ID)
 DEFAULT_AGENT = 'VLC/3.0.20 LibVLC/3.0.20'
-DEFAULT_BACKEND_URL = 'https://uqdjzfhirvhkyohhgyqf.supabase.co'
+DEFAULT_BACKEND_URL = 'https://roostertv-api.nolanslab.cc'
 DEFAULT_PUBLISHABLE_KEY = ('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.'
                             'eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVxZGp6ZmhpcnZoa3lvaGhneXFmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1OTQ4NDYsImV4cCI6MjExMjE3MDg0Nn0.'
                             'CltQkWAuVsGbXN8M37ugICsv5bDxUxLRJ383I73Dk0M')
@@ -131,11 +131,20 @@ def fetch(url, headers=None, data=None, timeout=30, raw=False):
         return text
 
 
+def is_media_addon(url):
+    try:
+        link = urllib.parse.urlsplit(url)
+        return (link.scheme in ('http', 'https') and bool(link.hostname)
+                and link.hostname not in ('v3-cinemeta.strem.io', 'cinemeta-v3.strem.io', 'opensubtitles-v3.strem.io'))
+    except ValueError:
+        return False
+
+
 class Backend(object):
     """Self-host backend: sign-in, watch progress and library items."""
 
     def __init__(self):
-        self.url = 'https://roostertv-api.nolanslab.cc'
+        self.url = DEFAULT_BACKEND_URL
         self.key = DEFAULT_PUBLISHABLE_KEY
         self.profile = setting('profile_id', '1')
 
@@ -232,6 +241,20 @@ class Backend(object):
             'p_keys': [{'content_id': content_id, 'content_type': 'tv'}],
             'p_profile_id': self.profile_id(),
             'p_origin_client_id': 'kodi',
+        })
+
+    def media_addons(self):
+        profile = self.profile_id()
+        if profile != 1:
+            profiles = self.rpc('sync_pull_profiles', {})
+            if not isinstance(profiles, list):
+                raise NuvioError('Cannot read the account profiles.')
+            if any(str(p.get('profile_index')) == str(profile) and p.get('uses_primary_addons')
+                   for p in profiles if isinstance(p, dict)):
+                profile = 1
+        return self.select('addons', {
+            'select': 'url,name,enabled,sort_order', 'profile_id': 'eq.' + str(profile),
+            'order': 'sort_order.asc',
         })
 
     def select(self, table, params):
@@ -344,11 +367,26 @@ class Backend(object):
         return index
 
 
+def addon_url():
+    """Keep local overrides on this Kodi box. Never persist account manifests here."""
+    local = setting('addon_url')
+    backend = Backend()
+    if local or not backend.ready():
+        return local
+    rows = backend.media_addons()
+    for row in rows:
+        if isinstance(row, dict) and row.get('enabled') is not False:
+            url = str(row.get('url') or row.get('base_url') or '').strip()
+            if is_media_addon(url):
+                return url
+    return ''
+
+
 class Vod(object):
     """VODStack addon: manifest, catalogs, search and streams."""
 
     def __init__(self):
-        raw = setting('addon_url')
+        raw = addon_url()
         if not raw:
             raise NuvioError('Add your VODStack addon link in Settings.')
         self.base = re.sub(r'/manifest\.json.*$', '', raw.rstrip('/'))

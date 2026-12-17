@@ -312,7 +312,7 @@ def sync():
         result = _sync_account(service, sources)
         if result and (result[0] or result[1]):
             return result
-        if nuvio.setting('addon_url'):
+        if nuvio.addon_url():
             return _sync_vodstack()
         return result
     return _sync_vodstack()

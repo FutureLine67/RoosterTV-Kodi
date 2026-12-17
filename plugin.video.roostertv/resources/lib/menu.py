@@ -486,7 +486,7 @@ def show_catalogs(media_type):
     if source:
         show_account_categories(media_type, source)
         return
-    if nuvio.setting('addon_url'):
+    if nuvio.addon_url():
         vod = nuvio.Vod()
         catalogs = [row for row in vod.catalogs() if row.get('type') == media_type]
         for catalog in catalogs:
@@ -502,7 +502,7 @@ def show_catalogs(media_type):
 
 
 def show_list(media_type, catalog_id, skip):
-    if not nuvio.setting('addon_url'):
+    if not nuvio.addon_url():
         finish_setup('Add your VODStack addon link in Settings first.')
         return
     vod = nuvio.Vod()
@@ -605,7 +605,7 @@ def play_account(kind, ident, ext, label, source_id=''):
 
 
 def search_vod():
-    if not nuvio.setting('addon_url'):
+    if not nuvio.addon_url():
         finish_setup('Add your VODStack addon link in Settings first.')
         return
     query = xbmcgui.Dialog().input('Search movies and series')
@@ -624,7 +624,7 @@ def search_vod():
 
 
 def update_library():
-    if not signed_in() and not nuvio.setting('addon_url'):
+    if not signed_in() and not nuvio.addon_url():
         finish_setup('Sign in to your account, or add your VODStack addon link in Settings first.')
         return
     result = library.sync()
@@ -754,10 +754,86 @@ def show_local(edit=False):
     finish()
 
 
+def has_media_source():
+    if nuvio.setting('m3u_url') or nuvio.setting('addon_url'):
+        return True
+    if not signed_in():
+        return False
+    playlists = account.Account().sources(refresh=True)
+    if any(p.get('enabled') is not False and
+           (p.get('importLive') is not False or p.get('importVod') is not False)
+           for p in playlists):
+        return True
+    return bool(nuvio.addon_url())
+
+
+def show_sources(unavailable=False):
+    linked = signed_in()
+    xbmcplugin.setPluginCategory(HANDLE, 'Add a source')
+    if unavailable:
+        note_folder('Could not check account sources. Check the connection or sign in again.')
+    if linked:
+        add_folder('Add IPTV playlist to account (M3U)', {'action': 'add_m3u'})
+        add_folder('Add IPTV provider to account (Xtream)', {'action': 'add_xtream'})
+    add_folder('Add a local IPTV playlist', {'action': 'local_m3u'})
+    add_folder('Add a local VODStack add-on', {'action': 'local_vod'})
+    add_folder('Sign in with code', {'action': 'codelogin'})
+    add_folder('Settings', {'action': 'settings'})
+    add_folder('About Me', {'action': 'about'})
+    if linked:
+        add_folder('Check account sources again', {'action': 'root'})
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+def add_source(action):
+    dialog = xbmcgui.Dialog()
+    if action in ('local_m3u', 'local_vod'):
+        key = 'm3u_url' if action == 'local_m3u' else 'addon_url'
+        link = dialog.input('M3U playlist URL' if key == 'm3u_url' else 'VODStack manifest URL').strip()
+        if link:
+            if link.lower().startswith(('https://', 'http://')):
+                ADDON.setSettingString(key, link)
+            else:
+                note('Enter an HTTP or HTTPS address.')
+        return show_root()
+    if not signed_in():
+        return show_sources()
+    name = dialog.input('Playlist name').strip()
+    if not name:
+        return show_sources()
+    if action == 'add_m3u':
+        data = {'name': name, 'type': 'm3u', 'url': dialog.input('M3U playlist URL').strip()}
+    else:
+        server = dialog.input('Xtream server URL').strip()
+        if not server:
+            return show_sources()
+        username = dialog.input('Xtream username').strip()
+        if not username:
+            return show_sources()
+        password = dialog.input('Xtream password', option=xbmcgui.ALPHANUM_HIDE_INPUT)
+        data = {'name': name, 'type': 'xtream', 'server': server,
+                'username': username, 'password': password}
+    if not all(data.values()):
+        return show_sources()
+    try:
+        account.Account().add_playlist(data)
+    except NuvioError:
+        note('Playlist could not be saved. Check the details and try again.')
+        return show_sources()
+    show_root()
+
+
 def show_root():
-    backend = nuvio.Backend()
+    try:
+        if not has_media_source():
+            return show_sources()
+    except NuvioError:
+        return show_sources(unavailable=True)
+    add_folder('Content & Discovery', {'action': 'sources'})
     add_folder('Local', {'action': 'local'})
     add_folder('Settings', {'action': 'settings'})
+    add_folder('About Me', {'action': 'about'})
     add_folder('Sign in with code', {'action': 'codelogin'})
     add_folder('Continue watching', {'action': 'continue'})
     add_folder('Favourite channels', {'action': 'favourites'})
@@ -767,9 +843,6 @@ def show_root():
     add_folder('Series', {'action': 'catalogs', 'type': 'series'})
     add_folder('Search movies and series', {'action': 'search'})
     add_folder('Update Kodi library', {'action': 'library'})
-    if not (backend.ready() or nuvio.setting('m3u_url') or nuvio.setting('addon_url')):
-        note_folder('New here? Open Settings and sign in, or use Sign in with code. '
-                    'Your account has your live TV, movies and shows.')
     xbmcplugin.setContent(HANDLE, 'videos')
     finish()
 
@@ -902,6 +975,10 @@ def run():
             if not params:
                 play_opening()
             show_root()
+        elif action == 'sources':
+            show_sources()
+        elif action in ('add_m3u', 'add_xtream', 'local_m3u', 'local_vod'):
+            add_source(action)
         elif action in ('local', 'local_edit'):
             show_local(action == 'local_edit')
         elif action == 'groups':
@@ -950,6 +1027,17 @@ def run():
             code_login()
         elif action == 'feedback':
             send_feedback()
+        elif action == 'about':
+            xbmcgui.Dialog().textviewer(
+                'About Me | RoosterTV for Kodi',
+                '[B]Special thanks to Nuvio[/B]\n'
+                'NuvioMedia, Tapframe and the Nuvio contributors built the foundation for '
+                'the RoosterTV family of apps. Explore their work at https://nuvio.tv.\n\n'
+                'I maintain RoosterTV as FutureLine67. This Kodi add-on brings your '
+                'RoosterTV sources and library to Kodi. Thanks to the Kodi community '
+                'for the player and add-on platform.\n\n'
+                'Projects and credits: https://roostertv.nolanslab.cc/about.html')
+            finish()
         elif action == 'settings':
             open_settings()
         elif action == 'noop':
