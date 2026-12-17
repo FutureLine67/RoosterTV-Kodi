@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.roostertv" name="RoosterTV" version="1.7.3" provider-name="RoosterTV">
+<addon id="plugin.video.roostertv" name="RoosterTV" version="1.10.2" provider-name="RoosterTV">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>

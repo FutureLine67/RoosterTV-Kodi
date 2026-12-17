@@ -90,7 +90,7 @@ def _nfo(path, root, lines, imdb=''):
     _write(path, text)
 
 
-def movie(meta, folder, account_source=''):
+def movie(meta, folder, account_source='', vodstack_source=''):
     content_id = _text(meta.get('id'))
     name = _text(meta.get('name')) or content_id
     year = _year(meta)
@@ -101,6 +101,9 @@ def movie(meta, folder, account_source=''):
         play = {'action': 'account_play', 'kind': 'movie', 'id': content_id,
                 'ext': _text(meta.get('ext')) or 'mp4', 'source': account_source,
                 'label': name}
+    elif vodstack_source:
+        play = {'action': 'play', 'id': content_id, 'type': 'movie', 'label': name,
+                'source': vodstack_source}
     else:
         play = {'action': 'play', 'id': content_id, 'type': 'movie', 'label': name}
     _write(os.path.join(folder, base + '.strm'), _play_url(play) + '\n')
@@ -132,7 +135,7 @@ def _videos(vod, meta):
     return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
-def show(meta, vod, folder, account_source=''):
+def show(meta, vod, folder, account_source='', vodstack_source=''):
     content_id = _text(meta.get('id'))
     name = _text(meta.get('name')) or content_id
     videos = _videos(vod, meta)
@@ -168,6 +171,10 @@ def show(meta, vod, folder, account_source=''):
             play = {'action': 'account_play', 'kind': 'series', 'id': video.get('id'),
                     'ext': _text(video.get('ext')) or 'mp4', 'source': account_source,
                     'label': label}
+        elif vodstack_source:
+            play = {'action': 'play', 'id': content_id, 'type': 'series',
+                    'label': label, 'season': season, 'episode': episode,
+                    'source': vodstack_source}
         else:
             play = {'action': 'play', 'id': content_id, 'type': 'series',
                     'label': label, 'season': season, 'episode': episode}
@@ -257,14 +264,40 @@ def _account_rows(service, sources, dialog):
     return movies, shows
 
 
-def _sync_account(service, sources):
+def _sync_all(service, sources, vodstacks):
     root = nuvio.profile_path('library')
     dialog = xbmcgui.DialogProgress()
-    dialog.create('RoosterTV', 'Reading your account playlists...')
+    dialog.create('RoosterTV', 'Reading your account sources...')
     try:
-        movies, shows = _account_rows(service, sources, dialog)
-        if movies is None:
-            return None
+        movies = {}
+        shows = {}
+        if sources:
+            account_movies, account_shows = _account_rows(service, sources, dialog)
+            if account_movies is None:
+                return None
+            movies.update(account_movies)
+            shows.update(account_shows)
+        total_sources = max(len(sources) + len(vodstacks), 1)
+        for number, source in enumerate(vodstacks, len(sources)):
+            if dialog.iscanceled():
+                return None
+            dialog.update(5, 'Reading add-on %d of %d' % (number + 1, total_sources))
+            source_id = source.get('id') or ''
+            try:
+                vod = nuvio.Vod(source.get('url'))
+                addon_movies = _collect(vod, 'movie', dialog)
+                if addon_movies is None:
+                    return None
+                addon_shows = _collect(vod, 'series', dialog)
+                if addon_shows is None:
+                    return None
+            except NuvioError:
+                # Keep the previous library intact unless the refresh succeeded.
+                raise
+            for ident, meta in addon_movies.items():
+                movies[(source_id, ident)] = meta
+            for ident, meta in addon_shows.items():
+                shows[(source_id, ident)] = meta
         movies_dir = os.path.join(root, 'Movies')
         shows_dir = os.path.join(root, 'TV Shows')
         _reset(root)
@@ -275,17 +308,32 @@ def _sync_account(service, sources):
         for (source_id, _), meta in movies.items():
             if dialog.iscanceled():
                 return None
-            movie(meta, movies_dir, account_source=source_id)
+            if source_id.startswith('vodstack:'):
+                movie(meta, movies_dir, vodstack_source=source_id)
+            else:
+                movie(meta, movies_dir, account_source=source_id)
             done += 1
             if done % 5 == 0:
                 dialog.update(5 + int(90 * done / total),
                               'Movies: %d of %d' % (done, len(movies)))
         added = 0
         skipped = 0
+        vodstack_urls = dict((row.get('id') or '', row.get('url') or '')
+                             for row in vodstacks)
         for (source_id, _), meta in shows.items():
             if dialog.iscanceled():
                 return None
-            if show(meta, None, shows_dir, account_source=source_id):
+            if source_id.startswith('vodstack:'):
+                try:
+                    vod = nuvio.Vod(vodstack_urls.get(source_id))
+                except NuvioError:
+                    skipped += 1
+                else:
+                    if show(meta, vod, shows_dir, vodstack_source=source_id):
+                        added += 1
+                    else:
+                        skipped += 1
+            elif show(meta, None, shows_dir, account_source=source_id):
                 added += 1
             else:
                 skipped += 1
@@ -301,21 +349,22 @@ def _sync_account(service, sources):
 
 def sync():
     sources = []
+    vodstacks = []
     service = None
     try:
         service = account.Account()
         sources = [row for row in service.sources()
                    if row.get('enabled') is not False and row.get('importVod') is not False]
+        vodstacks = [row for row in account.vod_sources(service)
+                     if row.get('type') == 'vodstack']
     except NuvioError:
         sources = []
-    if sources:
-        result = _sync_account(service, sources)
-        if result and (result[0] or result[1]):
-            return result
-        if nuvio.addon_url():
-            return _sync_vodstack()
-        return result
-    return _sync_vodstack()
+        vodstacks = []
+    if sources or vodstacks:
+        return _sync_all(service, sources, vodstacks)
+    if nuvio.setting('addon_url'):
+        return _sync_vodstack()
+    return None
 
 
 def _sync_vodstack():

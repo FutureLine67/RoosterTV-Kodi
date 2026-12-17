@@ -76,6 +76,24 @@ class SourceTests(unittest.TestCase):
         self.assertTrue(menu.has_media_source())
         self.assertEqual(nuvio.Vod().base, 'https://source.test')
 
+    def test_combined_catalogs_and_credits(self):
+        self.linked = True
+        self.playlists = [{'type': 'xtream', 'id': 'provider', 'enabled': True}]
+        self.addons = [{'url': 'https://media.test/manifest.json'},
+                       {'url': 'https://disabled.test/manifest.json', 'enabled': False}]
+        self.settings['addon_url'] = 'https://manual.test/manifest.json'
+        self.settings['profile_id'] = '12'
+        self.assertEqual(nuvio.Backend().profile_id(), 12)
+        self.settings['profile_id'] = '1'
+        menu.show_root()
+        for action in ['about', 'sports', 'local', 'sources']:
+            self.assertIn(action, self.seen)
+        sources = account.vod_sources()
+        self.assertEqual([x['type'] for x in sources], ['xtream', 'vodstack', 'vodstack'])
+        self.assertEqual(nuvio.Vod(sources[1]['url']).base, 'https://media.test')
+        menu.show_catalogs('movie')
+        self.assertEqual(self.seen.count('vod_source'), 3)
+
     def test_outage_is_not_an_empty_account(self):
         self.linked = True
         self.playlists = None

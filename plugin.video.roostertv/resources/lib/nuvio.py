@@ -347,6 +347,11 @@ class Backend(object):
             params['profile_id'] = 'eq.' + self.profile
         return self.select('library_items', params)
 
+    def vodstack_addons(self):
+        return [row for row in self.media_addons()
+                if isinstance(row, dict) and row.get('enabled') is not False
+                and is_media_addon(str(row.get('url') or '').strip())]
+
     def library_index(self):
         cached = cache_get('library', 300, self.url + '|' + self.profile)
         if cached is not None:
@@ -385,8 +390,8 @@ def addon_url():
 class Vod(object):
     """VODStack addon: manifest, catalogs, search and streams."""
 
-    def __init__(self):
-        raw = addon_url()
+    def __init__(self, raw=None):
+        raw = raw or addon_url()
         if not raw:
             raise NuvioError('Add your VODStack addon link in Settings.')
         self.base = re.sub(r'/manifest\.json.*$', '', raw.rstrip('/'))

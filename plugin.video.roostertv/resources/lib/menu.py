@@ -4,6 +4,7 @@
 import json
 import os
 import sys
+import time
 import urllib.parse
 
 import xbmc
@@ -14,6 +15,7 @@ from resources.lib import account
 from resources.lib import library
 from resources.lib import login
 from resources.lib import nuvio
+from resources.lib import sports
 from resources.lib import tmdb
 from resources.lib.nuvio import NuvioError
 
@@ -150,7 +152,6 @@ def resolve(url, label, art=None, live=False, resume=0, duration=0, progress=Non
     item.setContentLookup(False)
     if live:
         item.setProperty('IsLive', 'true')
-        item.setProperty('RoosterTV.Live', 'true')
     # The backend stores milliseconds. Kodi wants seconds.
     if resume and resume > 0:
         seconds = int(resume / 1000)
@@ -262,6 +263,59 @@ def show_channels(group):
     finish()
 
 
+def show_sports():
+    if not signed_in() and not nuvio.setting('m3u_url'):
+        finish_setup('Sign in to your account, or add your live TV playlist link in Settings first.')
+        return
+    try:
+        rows = sports.events()
+    except NuvioError as error:
+        note_folder(str(error))
+        finish()
+        return
+    if not rows:
+        note_folder('No games on now or soon.')
+        finish()
+        return
+    for event in rows:
+        add_folder(sports.event_label(event),
+                   {'action': 'sports_game', 'id': event.get('id') or '',
+                    'league': event.get('league_id') or ''},
+                   art={'thumb': event.get('thumb') or ''},
+                   info={'title': event.get('title') or '', 'plot': sports.event_plot(event)})
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
+def show_sports_game(event_id, league_id):
+    if not signed_in() and not nuvio.setting('m3u_url'):
+        finish_setup('Sign in to your account, or add your live TV playlist link in Settings first.')
+        return
+    try:
+        event = sports.find_event(event_id, league_id)
+        channels = live_channels()
+    except NuvioError as error:
+        note_folder(str(error))
+        finish()
+        return
+    shown = 0
+    for channel, _score in sports.match_channels(event, channels):
+        sid = (channel.get('content_id') or channel.get('stream_id')
+               or nuvio.stream_id(channel.get('url') or '') or channel.get('tvg_id') or '')
+        if not sid:
+            continue
+        name = channel.get('name') or 'Channel'
+        logo = channel.get('logo') or ''
+        add_play(name, {'action': 'play_channel_id', 'id': sid},
+                 art={'thumb': logo, 'icon': logo},
+                 info={'title': name, 'plot': sports.event_plot(event)})
+        shown += 1
+    if not shown:
+        note_folder('No channel in your playlist matches this game.')
+    xbmcplugin.setContent(HANDLE, 'videos')
+    finish()
+
+
 def find_channel():
     if not signed_in() and not nuvio.setting('m3u_url'):
         finish_setup('Sign in to your account, or add your live TV playlist link in Settings first.')
@@ -322,7 +376,7 @@ def play_channel_id(sid):
 def show_favourites():
     backend = nuvio.Backend()
     if not backend.ready():
-        finish_setup('Add your account in Settings first.')
+        finish_setup('Sign in with code first.')
         return
     rows = backend.favourites()
     channels = []
@@ -386,7 +440,7 @@ def remember_title(content_id, label):
 def show_continue():
     backend = nuvio.Backend()
     if not backend.ready():
-        finish_setup('Add your account in Settings first.')
+        finish_setup('Sign in with code first.')
         return
     progress = backend.watch_progress()
     library = {}
@@ -434,7 +488,7 @@ def show_continue():
 
 # ------------------------------------------------------------------ VOD
 
-def add_meta(meta, media_type):
+def add_meta(meta, media_type, source_id=''):
     if not isinstance(meta, dict):
         return
     ident = meta.get('id') or ''
@@ -455,7 +509,8 @@ def add_meta(meta, media_type):
     ids = meta.get('ids') if isinstance(meta.get('ids'), dict) else {}
     imdb = meta.get('imdb_id') or meta.get('imdbId') or ids.get('imdb') or ''
     tmdb_id = meta.get('tmdb_id') or meta.get('tmdbId') or ids.get('tmdb') or ''
-    params = {'action': 'play', 'id': ident, 'type': media_type, 'label': name}
+    params = {'action': 'play', 'id': ident, 'type': media_type, 'label': name,
+              'source': source_id}
     if year.isdigit():
         params['year'] = year
     if imdb:
@@ -476,15 +531,36 @@ def add_meta(meta, media_type):
     add_play(name, params, art=art, info=info, context=context)
 
 
+def source_label(source):
+    name = source.get('name') or 'Source'
+    kind = {'xtream': 'Xtream', 'm3u': 'M3U', 'vodstack': 'VODStack'}.get(source.get('type') or '', '')
+    if kind and kind.lower() not in name.lower():
+        return '%s (%s)' % (name, kind)
+    return name
+
+
 def show_catalogs(media_type):
-    source = None
     if signed_in():
         try:
-            source = account.Account().source('vod')
-        except NuvioError:
-            source = None
-    if source:
-        show_account_categories(media_type, source)
+            sources = account.vod_sources()
+        except NuvioError as error:
+            note_folder(str(error))
+            finish()
+            return
+        if not sources:
+            note_folder('Your account has no movie or show source. '
+                        'Add an Xtream or VODStack source in the RoosterTV app.')
+            finish()
+            return
+        if len(sources) == 1:
+            show_vod_source(media_type, sources[0].get('id') or '')
+            return
+        for source in sources:
+            add_folder(source_label(source),
+                       {'action': 'vod_source', 'type': media_type,
+                        'source': source.get('id') or ''})
+        xbmcplugin.setContent(HANDLE, 'videos')
+        finish()
         return
     if nuvio.addon_url():
         vod = nuvio.Vod()
@@ -498,20 +574,59 @@ def show_catalogs(media_type):
         xbmcplugin.setContent(HANDLE, 'movies' if media_type == 'movie' else 'tvshows')
         finish()
         return
-    finish_setup('Sign in to your account, or add your VODStack addon link in Settings first.')
+    finish_setup('Sign in to your account first, or add a VODStack addon link in Settings.')
 
 
-def show_list(media_type, catalog_id, skip):
-    if not nuvio.addon_url():
+def show_vod_source(media_type, source_id):
+    try:
+        source = account.vod_source(source_id)
+    except NuvioError:
+        source = None
+    if not source:
+        note_folder('This source is not in your account any more.')
+        finish()
+        return
+    if source.get('type') == 'vodstack':
+        try:
+            vod = nuvio.Vod(source.get('url'))
+            catalogs = [row for row in vod.catalogs() if row.get('type') == media_type]
+        except NuvioError as error:
+            note_folder(str(error))
+            finish()
+            return
+        for catalog in catalogs:
+            add_folder(catalog.get('name') or catalog.get('id'),
+                       {'action': 'list', 'type': media_type, 'catalog': catalog.get('id'),
+                        'source': source.get('id') or ''})
+        if not catalogs:
+            note_folder('This add-on has no %s rows.'
+                        % ('movie' if media_type == 'movie' else 'series'))
+        xbmcplugin.setContent(HANDLE, 'movies' if media_type == 'movie' else 'tvshows')
+        finish()
+        return
+    show_account_categories(media_type, source)
+
+
+def show_list(media_type, catalog_id, skip, source_id=''):
+    url = ''
+    if source_id:
+        source = account.vod_source(source_id)
+        url = source.get('url') if source else ''
+        if not url:
+            note_folder('This source is not in your account any more.')
+            finish()
+            return
+    if not url and not nuvio.setting('addon_url'):
         finish_setup('Add your VODStack addon link in Settings first.')
         return
-    vod = nuvio.Vod()
+    vod = nuvio.Vod(url or None)
     metas = vod.catalog(media_type, catalog_id, skip)
     for meta in metas:
-        add_meta(meta, media_type)
+        add_meta(meta, media_type, source_id)
     if len(metas) >= nuvio.PAGE:
         add_folder('Next page', {'action': 'list', 'type': media_type,
-                                 'catalog': catalog_id, 'skip': skip + len(metas)})
+                                 'catalog': catalog_id, 'skip': skip + len(metas),
+                                 'source': source_id})
     if not metas and not skip:
         note_folder('This row is empty.')
     xbmcplugin.setContent(HANDLE, 'movies' if media_type == 'movie' else 'tvshows')
@@ -605,21 +720,50 @@ def play_account(kind, ident, ext, label, source_id=''):
 
 
 def search_vod():
-    if not nuvio.addon_url():
-        finish_setup('Add your VODStack addon link in Settings first.')
-        return
+    if signed_in():
+        try:
+            sources = [row for row in account.vod_sources()
+                       if row.get('type') == 'vodstack']
+        except NuvioError as error:
+            note_folder(str(error))
+            finish()
+            return
+        if not sources:
+            note_folder('Your account has no VODStack add-on. '
+                        'Add one in the RoosterTV app.')
+            finish()
+            return
+    else:
+        if not nuvio.setting('addon_url'):
+            finish_setup('Sign in to your account first, or add a VODStack addon link in Settings.')
+            return
+        sources = [{'id': '', 'name': 'VODStack', 'url': nuvio.setting('addon_url')}]
     query = xbmcgui.Dialog().input('Search movies and series')
     if not query:
         finish()
         return
-    vod = nuvio.Vod()
-    found = []
-    for media_type in ('movie', 'series'):
-        found.extend((media_type, meta) for meta in vod.search(media_type, query))
-    for media_type, meta in found:
-        add_meta(meta, media_type)
+    seen = set()
+    found = 0
+    last_error = None
+    for source in sources:
+        try:
+            vod = nuvio.Vod(source.get('url'))
+            rows = []
+            for media_type in ('movie', 'series'):
+                rows.extend((media_type, meta) for meta in vod.search(media_type, query))
+        except NuvioError as error:
+            last_error = error
+            continue
+        for media_type, meta in rows:
+            ident = meta.get('id') if isinstance(meta, dict) else ''
+            key = (media_type, ident)
+            if not ident or key in seen:
+                continue
+            seen.add(key)
+            add_meta(meta, media_type, source.get('id') or '')
+            found += 1
     if not found:
-        note_folder('Nothing found for "%s".' % query)
+        note_folder(str(last_error) if last_error else 'Nothing found for "%s".' % query)
     finish()
 
 
@@ -643,8 +787,15 @@ def update_library():
 # ----------------------------------------------------------------- playback
 
 def play_vod_stream(media_type, ident, label, season=None, episode=None,
-                    resume=0, duration=0, progress_id=''):
-    vod = nuvio.Vod()
+                    resume=0, duration=0, progress_id='', source_id=''):
+    url = ''
+    if source_id:
+        source = account.vod_source(source_id)
+        url = source.get('url') if source else ''
+        if not url:
+            fail('This add-on is not in your account any more.')
+            return
+    vod = nuvio.Vod(url or None)
     url = vod.stream(media_type, ident, season, episode)
     if not url:
         fail('No stream found for this title.')
@@ -678,7 +829,7 @@ def play_item(params):
                     _int_or_none(params.get('episode')),
                     _int(params.get('position')),
                     _int(params.get('duration')),
-                    progress_id)
+                    progress_id, params.get('source') or '')
 
 
 # -------------------------------------------------------------------- root
@@ -689,7 +840,53 @@ def code_login():
     except NuvioError as error:
         note(str(error))
         return
+    if not signed_in():
+        note('The sign-in finished, but the session did not save. Try again.')
+        return
     note('Signed in to your account.')
+    show_root()
+
+
+def show_home_shortcuts():
+    icon = ADDON.getAddonInfo('icon')
+    wanted = [
+        ('RoosterTV Continue Watching', url_for(action='continue')),
+        ('RoosterTV Sports', url_for(action='sports')),
+    ]
+    existing = set()
+    try:
+        answer = json.loads(xbmc.executeJSONRPC(json.dumps({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'Favourites.GetFavourites',
+            'params': {'type': 'media'},
+        })))
+        for row in (answer.get('result') or {}).get('favourites') or []:
+            if row.get('path'):
+                existing.add(row['path'])
+    except Exception:
+        pass
+    added = 0
+    for title, path in wanted:
+        if path in existing:
+            continue
+        try:
+            answer = json.loads(xbmc.executeJSONRPC(json.dumps({
+                'jsonrpc': '2.0', 'id': 2, 'method': 'Favourites.AddFavourite',
+                'params': {'title': title, 'type': 'media', 'path': path, 'thumbnail': icon},
+            })))
+            if 'error' not in answer:
+                added += 1
+        except Exception:
+            pass
+    if added:
+        note('Added %d Kodi favourites.' % added)
+    elif existing:
+        note('The Kodi favourites are already there.')
+    else:
+        note('Kodi did not add the favourites.')
+    xbmcgui.Dialog().ok('Home shortcuts',
+                        'Use a skin with a custom main menu.',
+                        'Choose Add-on > Video add-ons > RoosterTV,',
+                        'or choose Favourites. Pick Continue Watching or Sports.')
     show_root()
 
 
@@ -752,6 +949,69 @@ def show_local(edit=False):
                     note_folder(label + '  |  No matching feed')
     xbmcplugin.setContent(HANDLE, 'videos')
     finish()
+
+
+def send_feedback():
+    dialog = xbmcgui.Dialog()
+    choices = ['Bug', 'Suggestion']
+    index = dialog.select('Suggestions & Bugs', choices)
+    if index < 0:
+        return
+    text = dialog.input('Private report (8–2000 characters, no credentials or links)').strip()
+    if not text:
+        return
+    if not 8 <= len(text) <= 2000:
+        note('Please enter 8 to 2000 characters.')
+        return
+    if not dialog.yesno('RoosterTV', 'Queue this private GitHub issue for hourly delivery?'):
+        return
+    try:
+        token = nuvio.Backend().token()
+        nuvio.fetch('https://roostertv.nolanslab.cc/api/feedback',
+                    headers={'Authorization': 'Bearer ' + token},
+                    data={'platform': 'Kodi', 'message': text, 'kind': choices[index]})
+        note('Queued for hourly delivery.')
+    except NuvioError:
+        note('Could not send. Check your sign-in and remove private details.')
+
+
+def play_opening():
+    """Play only on entry to the add-on, never for a widget or an active stream."""
+    try:
+        if not xbmc.getCondVisibility('Window.IsActive(videos)'):
+            return
+        player = xbmc.Player()
+        if player.isPlaying():
+            return
+        window = xbmcgui.Window(10000)
+        key = 'plugin.video.roostertv.opening'
+        now = time.monotonic()
+        previous = float(window.getProperty(key) or 0)
+        if previous and 0 <= now - previous < 30:
+            return
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rooster-tv-opening.mp4')
+        path = os.path.normpath(path)
+        if not os.path.isfile(path):
+            return
+        window.setProperty(key, str(now))
+        item = xbmcgui.ListItem(label='RoosterTV', path=path)
+        item.setContentLookup(False)
+        item.setMimeType('video/mp4')
+        player.play(path, item, windowed=False)
+        # Bound the startup wait and never stop a channel selected during playback.
+        monitor = xbmc.Monitor()
+        started = False
+        while time.monotonic() - now < 6 and not monitor.waitForAbort(0.1):
+            if player.isPlayingVideo():
+                if player.getPlayingFile() != path:
+                    return
+                started = True
+            elif started or time.monotonic() - now > 2:
+                return
+        if started and player.isPlayingVideo() and player.getPlayingFile() == path:
+            player.stop()
+    except Exception as exc:
+        xbmc.log('RoosterTV opening unavailable: %s' % exc, xbmc.LOGDEBUG)
 
 
 def has_media_source():
@@ -834,10 +1094,13 @@ def show_root():
     add_folder('Local', {'action': 'local'})
     add_folder('Settings', {'action': 'settings'})
     add_folder('About Me', {'action': 'about'})
+    add_folder('Feedback', {'action': 'feedback'})
     add_folder('Sign in with code', {'action': 'codelogin'})
     add_folder('Continue watching', {'action': 'continue'})
     add_folder('Favourite channels', {'action': 'favourites'})
     add_folder('Live TV', {'action': 'groups'})
+    add_folder('Sports', {'action': 'sports'})
+    add_folder('Home shortcuts', {'action': 'shortcuts'})
     add_folder('Find a channel', {'action': 'find'})
     add_folder('Movies', {'action': 'catalogs', 'type': 'movie'})
     add_folder('Series', {'action': 'catalogs', 'type': 'series'})
@@ -895,72 +1158,9 @@ def toggle_favourite(index=None, content_id=''):
     xbmc.executebuiltin('Container.Refresh')
 
 
-def send_feedback():
-    dialog = xbmcgui.Dialog()
-    choices = ['Bug', 'Suggestion']
-    index = dialog.select('Suggestions & Bugs', choices)
-    if index < 0:
-        return
-    text = dialog.input('Private report (8–2000 characters, no credentials or links)').strip()
-    if not text:
-        return
-    if not 8 <= len(text) <= 2000:
-        note('Please enter 8 to 2000 characters.')
-        return
-    if not dialog.yesno('RoosterTV', 'Queue this private GitHub issue for hourly delivery?'):
-        return
-    try:
-        token = nuvio.Backend().token()
-        nuvio.fetch('https://roostertv.nolanslab.cc/api/feedback',
-                    headers={'Authorization': 'Bearer ' + token},
-                    data={'platform': 'Kodi', 'message': text, 'kind': choices[index]})
-        note('Queued for hourly delivery.')
-    except NuvioError:
-        note('Could not send. Check your sign-in and remove private details.')
-
-
 def open_settings():
     ADDON.openSettings()
     xbmc.executebuiltin('Container.Refresh')
-
-
-def play_opening():
-    """Play only on entry to the add-on, never for a widget or an active stream."""
-    try:
-        if not xbmc.getCondVisibility('Window.IsActive(videos)'):
-            return
-        player = xbmc.Player()
-        if player.isPlaying():
-            return
-        window = xbmcgui.Window(10000)
-        key = 'plugin.video.roostertv.opening'
-        now = time.monotonic()
-        previous = float(window.getProperty(key) or 0)
-        if previous and 0 <= now - previous < 30:
-            return
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rooster-tv-opening.mp4')
-        path = os.path.normpath(path)
-        if not os.path.isfile(path):
-            return
-        window.setProperty(key, str(now))
-        item = xbmcgui.ListItem(label='RoosterTV', path=path)
-        item.setContentLookup(False)
-        item.setMimeType('video/mp4')
-        player.play(path, item, windowed=False)
-        # Bound the startup wait and never stop a channel selected during playback.
-        monitor = xbmc.Monitor()
-        started = False
-        while time.monotonic() - now < 6 and not monitor.waitForAbort(0.1):
-            if player.isPlayingVideo():
-                if player.getPlayingFile() != path:
-                    return
-                started = True
-            elif started or time.monotonic() - now > 2:
-                return
-        if started and player.isPlayingVideo() and player.getPlayingFile() == path:
-            player.stop()
-    except Exception as exc:
-        xbmc.log('RoosterTV opening unavailable: %s' % exc, xbmc.LOGDEBUG)
 
 
 def run():
@@ -985,6 +1185,12 @@ def run():
             show_groups()
         elif action == 'channels':
             show_channels(params.get('group') or 'No group')
+        elif action == 'sports':
+            show_sports()
+        elif action == 'sports_game':
+            show_sports_game(params.get('id') or '', params.get('league') or '')
+        elif action == 'shortcuts':
+            show_home_shortcuts()
         elif action == 'find':
             find_channel()
         elif action == 'favourites':
@@ -995,7 +1201,10 @@ def run():
             show_catalogs(params.get('type') or 'movie')
         elif action == 'list':
             show_list(params.get('type') or 'movie',
-                      params.get('catalog') or '', _int(params.get('skip')))
+                      params.get('catalog') or '', _int(params.get('skip')),
+                      params.get('source') or '')
+        elif action == 'vod_source':
+            show_vod_source(params.get('type') or 'movie', params.get('source') or '')
         elif action == 'search':
             search_vod()
         elif action == 'library':
