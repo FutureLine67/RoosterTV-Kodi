@@ -700,7 +700,7 @@ def show_local(edit=False):
         finish_setup('Sign in to RoosterTV to open Local.')
         return
     profile = str(backend.profile)
-    if not re.fullmatch('[1-6]', profile):
+    if not re.fullmatch('[1-9][0-9]{0,9}', profile) or int(profile) > 2147483647:
         note_folder('Select a profile in Settings.')
         finish()
         return

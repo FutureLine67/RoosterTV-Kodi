@@ -192,7 +192,7 @@ class Backend(object):
             value = int(self.profile)
         except (TypeError, ValueError):
             value = 1
-        return value if 1 <= value <= 6 else 1
+        return value if 1 <= value <= 2147483647 else 1
 
     def rpc(self, name, payload, timeout=20):
         url = '%s/rest/v1/rpc/%s' % (self.url, name)

@@ -38,7 +38,7 @@
                     <constraints>
                         <minimum>1</minimum>
                         <step>1</step>
-                        <maximum>6</maximum>
+                        <maximum>2147483647</maximum>
                     </constraints>
                     <control type="edit" format="integer">
                         <heading>32008</heading>
