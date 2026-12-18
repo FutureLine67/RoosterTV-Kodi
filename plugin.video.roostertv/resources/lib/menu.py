@@ -17,6 +17,7 @@ from resources.lib import login
 from resources.lib import nuvio
 from resources.lib import sports
 from resources.lib import profiles
+from resources.lib.settings_sync import SettingsSync
 from resources.lib import tmdb
 from resources.lib.nuvio import NuvioError
 
@@ -1199,7 +1200,11 @@ def run():
         elif action == 'account':
             add_folder('Profile & Sync', {'action': 'sync'})
             finish()
-        elif action in ('sync', 'profile'):
+        elif action in ('sync', 'profile', 'sync_now'):
+            if action == 'sync_now':
+                SettingsSync().sync()
+                account.Account().sources(refresh=True)
+                xbmcgui.Dialog().notification('RoosterTV', 'Profile, sources and Kodi preferences synced.')
             profile = profiles.Profile(nuvio.Backend())
             if action == 'profile':
                 profile.edit()
@@ -1208,7 +1213,7 @@ def run():
             if not icon and row.get('avatarId'):
                 icon = next((a['url'] for a in profile.request('/avatars')['avatars'] if a['id'] == row['avatarId']), None)
             add_folder('Profile Settings · ' + row['name'], {'action': 'profile'}, art={'thumb': icon} if icon else {})
-            add_folder('Sync now', {'action': 'sync'})
+            add_folder('Sync now', {'action': 'sync_now'})
             finish()
         elif action == 'updates':
             latest = nuvio.fetch(profiles.SITE + '/downloads/kodi/info')['version'].lstrip('v')
