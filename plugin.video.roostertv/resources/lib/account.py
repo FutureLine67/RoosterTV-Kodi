@@ -16,7 +16,7 @@ from resources.lib.nuvio import NuvioError
 CLOUD_PATH = '/functions/v1/livetv-cloud/v1'
 # Live HLS goes through the RoosterTV edge proxy. It sends the provider request
 # from the server, so a provider block on the player does not stop a channel.
-HLS_PROXY = 'https://roostertv-api.nolanslab.cc/api/livetv/hls'
+HLS_PROXY = 'https://api.roostertv.app/api/livetv/hls'
 SOURCES_TTL = 300
 CHANNELS_TTL = 600
 CATALOG_TTL = 600

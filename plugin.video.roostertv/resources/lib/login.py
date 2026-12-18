@@ -18,7 +18,7 @@ import xbmcgui
 from resources.lib import nuvio
 from resources.lib.nuvio import NuvioError
 
-SIGN_IN_LINK = 'https://roostertv-app.nolanslab.cc/tv-login'
+SIGN_IN_LINK = 'https://roostertv.app/link'
 WAIT_SECONDS = 300
 
 

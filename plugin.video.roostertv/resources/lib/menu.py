@@ -923,7 +923,7 @@ def show_local(edit=False):
         note_folder('Select a profile in Settings.')
         finish()
         return
-    url = 'https://roostertv-app.nolanslab.cc/api/local-channels?profile=' + profile
+    url = 'https://webapp.roostertv.app/api/local-channels?profile=' + profile
     headers = {'Authorization': 'Bearer ' + backend.token()}
     if edit:
         zip_code = xbmcgui.Dialog().input('Save ZIP for this profile', type=xbmcgui.INPUT_NUMERIC)
@@ -989,7 +989,7 @@ def send_feedback():
         return
     try:
         token = nuvio.Backend().token()
-        nuvio.fetch('https://roostertv.nolanslab.cc/api/feedback',
+        nuvio.fetch('https://api.roostertv.app/api/feedback',
                     headers={'Authorization': 'Bearer ' + token},
                     data={'platform': 'Kodi', 'message': text, 'kind': choices[index]})
         note('Queued for hourly delivery.')
@@ -1294,7 +1294,7 @@ def run():
                 'I maintain RoosterTV as FutureLine67. This Kodi add-on brings your '
                 'RoosterTV sources and library to Kodi. Thanks to the Kodi community '
                 'for the player and add-on platform.\n\n'
-                'Projects and credits: https://roostertv.nolanslab.cc/about.html')
+                'Projects and credits: https://roostertv.app/about.html')
             finish()
         elif action == 'settings':
             open_settings()

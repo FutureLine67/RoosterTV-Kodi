@@ -18,7 +18,7 @@ from resources.lib import m3u
 ADDON_ID = 'plugin.video.roostertv'
 ADDON = xbmcaddon.Addon(ADDON_ID)
 DEFAULT_AGENT = 'VLC/3.0.20 LibVLC/3.0.20'
-DEFAULT_BACKEND_URL = 'https://roostertv-api.nolanslab.cc'
+DEFAULT_BACKEND_URL = 'https://api.roostertv.app'
 DEFAULT_PUBLISHABLE_KEY = ('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.'
                             'eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVxZGp6ZmhpcnZoa3lvaGhneXFmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1OTQ4NDYsImV4cCI6MjExMjE3MDg0Nn0.'
                             'CltQkWAuVsGbXN8M37ugICsv5bDxUxLRJ383I73Dk0M')

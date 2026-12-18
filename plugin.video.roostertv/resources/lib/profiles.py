@@ -11,7 +11,8 @@ import xbmcvfs
 
 from resources.lib import nuvio
 
-SITE = 'https://roostertv.nolanslab.cc'
+SITE = 'https://roostertv.app'
+ACCOUNT_API = 'https://api.roostertv.app'
 LIMIT = 1572864
 
 
@@ -33,7 +34,7 @@ class Profile:
         value = base64.urlsafe_b64encode(session).decode().rstrip('=')
         if isinstance(data, dict):
             data = json.dumps(data).encode()
-        req = urllib.request.Request(SITE + '/api/account' + route, data=data, method=method, headers={
+        req = urllib.request.Request(ACCOUNT_API + '/api/account' + route, data=data, method=method, headers={
             'Content-Type': content_type, 'Cookie': 'rooster_site_session=' + value,
             'User-Agent': nuvio.user_agent(), 'Cache-Control': 'no-store'})
         try:

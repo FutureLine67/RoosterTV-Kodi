@@ -92,7 +92,7 @@ class SourceTests(unittest.TestCase):
         self.requests = []
 
         def fetch(url, **kwargs):
-            self.assertTrue(url.startswith('https://roostertv-api.nolanslab.cc/'))
+            self.assertTrue(url.startswith('https://api.roostertv.app/'))
             self.requests.append((url, kwargs))
             if url.endswith('/playlists'):
                 if 'data' in kwargs:

@@ -105,7 +105,8 @@ class SettingsSync:
         except (ValueError, KeyError, IndexError):
             subject = token
         profile = backend.profile_id()
-        digest = hashlib.sha256(('%s|%s|%d' % (backend.url, subject, profile)).encode()).hexdigest()
+        scope_url = 'https://roostertv-api.nolanslab.cc' if backend.url == 'https://api.roostertv.app' else backend.url
+        digest = hashlib.sha256(('%s|%s|%d' % (scope_url, subject, profile)).encode()).hexdigest()
         return digest, profile
 
     def sync(self):

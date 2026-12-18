@@ -16,7 +16,7 @@ class PreferenceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.backend = Mock(url='https://roostertv-api.nolanslab.cc', key='public')
+        self.backend = Mock(url='https://api.roostertv.app', key='public')
         self.backend.profile_id.return_value = 1
         self.backend.token.return_value = 'fixture-user'
         self.editor = sync.SettingsSync(self.backend)
@@ -93,6 +93,12 @@ class PreferenceTests(unittest.TestCase):
     def test_same_field_conflict_preserves_changes(self):
         with self.assertRaises(sync.nuvio.NuvioError):
             sync.merge_settings(self.local,dict(self.local,cache_minutes=20),dict(self.local,cache_minutes=30))
+
+    def test_backend_domain_move_preserves_existing_local_baseline_namespace(self):
+        self.backend.url='https://roostertv-api.nolanslab.cc'
+        legacy=self.editor.identity()
+        self.backend.url='https://api.roostertv.app'
+        self.assertEqual(legacy,self.editor.identity())
 
     def test_account_identity_isolated_and_profile_isolated(self):
         first=self.editor.identity()[0]
