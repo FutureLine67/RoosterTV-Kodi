@@ -94,3 +94,7 @@ msgstr "Playlist cache (minutes)"
 msgctxt "#32021"
 msgid "How long to keep the channel list before it downloads again."
 msgstr "How long to keep the channel list before it downloads again."
+
+msgctxt "#32022"
+msgid "Skip startup animation"
+msgstr "Skip startup animation"

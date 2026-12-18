@@ -11,6 +11,77 @@ with patch.dict(sys.modules, {name: MagicMock() for name in
     from resources.lib import menu, nuvio, login, account
 
 
+
+class AccountEditorTests(unittest.TestCase):
+    def setUp(self):
+        self.backend = MagicMock(profile='9')
+        self.backend.profile_id.return_value = 9
+        self.backend.token.return_value = 'fixture'
+        self.editor = menu.profiles.Profile(self.backend)
+
+    def test_user_must_be_authenticated(self):
+        self.backend.ready.return_value = False
+        with self.assertRaises(nuvio.NuvioError):
+            menu.profiles.Profile(self.backend)
+
+    def test_profile_scope(self):
+        with patch.object(self.editor,'request', return_value={'profiles':[{'profileIndex':1}]}):
+            with self.assertRaises(nuvio.NuvioError):
+                self.editor.row()
+
+    def test_select_icon(self):
+        with patch.object(self.editor,'request') as api, patch.object(menu.profiles,'xbmcgui') as gui:
+            api.side_effect = [{'profiles':[{'profileIndex':9,'name':'Sample','pinEnabled':False}]},
+                               {'avatars':[{'id':'avatar_rooster_love','url':'/icon.png','displayName':'Love'}]},{}]
+            gui.Dialog.return_value.select.side_effect = [1,0]
+            self.editor.edit()
+            api.assert_called_with('/profiles/9','PATCH',{'avatarId':'avatar_rooster_love'})
+
+    def test_multipart_upload_no_local_path(self):
+        with patch.object(menu.profiles,'xbmcvfs') as vfs, patch.object(self.editor,'request') as api:
+            file = vfs.File.return_value
+            file.size.return_value = 24
+            file.readBytes.return_value = b'\x89PNG\r\n\x1a\n' + b'x'*16
+            self.editor.upload('pictures/localname.png')
+            self.assertEqual(api.call_args.args[:2],('/profiles/9/avatar','POST'))
+            self.assertNotIn(b'localname',api.call_args.args[2])
+            self.assertIn(b'name="avatar"',api.call_args.args[2])
+            file.size.return_value = 2000000
+            with self.assertRaises(nuvio.NuvioError):
+                self.editor.upload('too-large.png')
+            api.assert_called_once()
+
+    def test_parse_mixed_line_endings_and_overlong_input(self):
+        rows = nuvio.parse_playlist('#EXTM3U\r\n#EXTINF:1,x\n'+'x'*70000+'\n#EXTINF:1,Y\rhttps://fixture/y')
+        self.assertEqual([row['name'] for row in rows], ['Y'])
+
+class OpeningTests(unittest.TestCase):
+    def test_interactive_launch_does_not_wait_for_video(self):
+        with patch.object(menu, 'xbmc') as kodi, patch.object(menu, 'xbmcgui') as gui, \
+                patch.object(menu, 'show_root') as root, \
+                patch.object(sys, 'argv', ['plugin://test', '1', '']):
+            kodi.getCondVisibility.return_value = True
+            player = kodi.Player.return_value
+            player.isPlaying.return_value = False
+            gui.Window.return_value.getProperty.return_value = ''
+            menu.run()
+            player.play.assert_called_once()
+            self.assertTrue(Path(player.play.call_args.args[0]).is_file())
+            kodi.Monitor.assert_not_called()
+            player.stop.assert_not_called()
+            root.assert_called_once()
+
+    def test_opening_skips_widgets_playback_and_quick_reentry(self):
+        with patch.object(menu, 'xbmc') as kodi, patch.object(menu, 'xbmcgui') as gui:
+            for visible, playing, previous in [(False, False, ''), (True, True, ''),
+                                               (True, False, str(menu.time.monotonic()))]:
+                kodi.getCondVisibility.return_value = visible
+                kodi.Player.return_value.isPlaying.return_value = playing
+                gui.Window.return_value.getProperty.return_value = previous
+                menu.play_opening()
+                kodi.Player.return_value.play.assert_not_called()
+
+
 class SourceTests(unittest.TestCase):
     def setUp(self):
         self.settings = {}

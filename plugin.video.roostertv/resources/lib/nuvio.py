@@ -468,7 +468,12 @@ ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
 def parse_playlist(text):
     channels = []
     pending = None
-    for line in (text or '').splitlines():
+    # Scan one line at a time without allocating a second playlist.
+    for match in re.finditer(r'[^\r\n]+', text or ''):
+        if match.end() - match.start() > 65536:
+            pending = None
+            continue
+        line = match.group()
         line = line.strip()
         if not line:
             continue

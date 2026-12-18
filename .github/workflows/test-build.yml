@@ -24,6 +24,7 @@ jobs:
       - name: Package Kodi add-on
         run: |
           set -euo pipefail
+          python3 -B -m unittest discover -p "test_*.py"
           python3 -m compileall -q plugin.video.roostertv
           mkdir -p dist
           git ls-files -z -- plugin.video.roostertv | xargs -0 -r zip -q dist/plugin.video.roostertv.zip

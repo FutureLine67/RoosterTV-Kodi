@@ -3,6 +3,11 @@
     <section id="plugin.video.roostertv">
         <category id="account" label="32000">
             <group id="1" label="32001">
+                <setting id="skip_opening" type="boolean" label="32022">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle"/>
+                </setting>
                 
                 
                 <setting id="email" type="string" label="32006">
@@ -99,6 +104,15 @@
                     <control type="edit" format="integer">
                         <heading>32020</heading>
                     </control>
+                </setting>
+            </group>
+        </category>
+        <category id="updates" label="Maintenance">
+            <group id="1">
+                <setting id="check_updates" type="action" label="Check for Updates">
+                    <level>0</level>
+                    <data>RunPlugin(plugin://plugin.video.roostertv/?action=updates)</data>
+                    <control type="button" format="action"><close>true</close></control>
                 </setting>
             </group>
         </category>

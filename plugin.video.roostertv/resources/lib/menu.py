@@ -16,6 +16,7 @@ from resources.lib import library
 from resources.lib import login
 from resources.lib import nuvio
 from resources.lib import sports
+from resources.lib import profiles
 from resources.lib import tmdb
 from resources.lib.nuvio import NuvioError
 
@@ -95,9 +96,21 @@ def add_play(label, params, art=None, info=None, context=None):
     xbmcplugin.addDirectoryItem(HANDLE, url_for(**params), item, False)
 
 
+def reaction(emotion):
+    return os.path.normpath(os.path.join(os.path.dirname(__file__), '..', 'reactions', 'rooster_' + emotion + '.png'))
+
+
 def note_folder(message):
     item = xbmcgui.ListItem(label=message, offscreen=True)
+    lower = message.lower()
+    emotion = ('sleepy' if 'maintenance' in lower or '503' in lower else
+               'nervous' if any(x in lower for x in ('network', 'connect', 'reach', 'could not', 'timeout')) else
+               'sad' if 'yet' in lower or 'empty' in lower else
+               'dizzy' if 'wrong' in lower or 'error' in lower else 'confused')
+    item.setArt({'icon': reaction(emotion), 'thumb': reaction(emotion)})
     xbmcplugin.addDirectoryItem(HANDLE, url_for(action='noop'), item, False)
+    if emotion in ('dizzy', 'nervous', 'sleepy'):
+        add_folder('Try again', {'action': 'root'})
 
 
 def finish_setup(message):
@@ -108,7 +121,7 @@ def finish_setup(message):
 
 
 def fail(message):
-    note(message)
+    xbmcgui.Dialog().notification('RoosterTV', message, reaction('shocked'), 5000)
     try:
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem(offscreen=True))
     except Exception:
@@ -236,7 +249,15 @@ def show_groups():
     if not signed_in() and not nuvio.setting('m3u_url'):
         finish_setup('Sign in to your account, or add your live TV playlist link in Settings first.')
         return
-    channels = live_channels()
+    progress = xbmcgui.DialogProgressBG()
+    progress.create('RoosterTV', 'Loading IPTV channels…')
+    try:
+        channels = live_channels()
+    finally:
+        progress.close()
+    if not channels:
+        note_folder('No channels found. Check your IPTV source.')
+        add_folder('Retry', {'action': 'groups'})
     groups = {}
     for position, channel in enumerate(channels):
         name = channel.get('group') or 'No group'
@@ -978,7 +999,7 @@ def send_feedback():
 def play_opening():
     """Play only on entry to the add-on, never for a widget or an active stream."""
     try:
-        if not xbmc.getCondVisibility('Window.IsActive(videos)'):
+        if nuvio.setting('skip_opening') == 'true' or not xbmc.getCondVisibility('Window.IsActive(videos)'):
             return
         player = xbmc.Player()
         if player.isPlaying():
@@ -997,19 +1018,8 @@ def play_opening():
         item = xbmcgui.ListItem(label='RoosterTV', path=path)
         item.setContentLookup(False)
         item.setMimeType('video/mp4')
+        # Let Kodi finish the silent clip while show_root loads the directory.
         player.play(path, item, windowed=False)
-        # Bound the startup wait and never stop a channel selected during playback.
-        monitor = xbmc.Monitor()
-        started = False
-        while time.monotonic() - now < 6 and not monitor.waitForAbort(0.1):
-            if player.isPlayingVideo():
-                if player.getPlayingFile() != path:
-                    return
-                started = True
-            elif started or time.monotonic() - now > 2:
-                return
-        if started and player.isPlayingVideo() and player.getPlayingFile() == path:
-            player.stop()
     except Exception as exc:
         xbmc.log('RoosterTV opening unavailable: %s' % exc, xbmc.LOGDEBUG)
 
@@ -1038,7 +1048,10 @@ def show_sources(unavailable=False):
     add_folder('Add a local IPTV playlist', {'action': 'local_m3u'})
     add_folder('Add a local VODStack add-on', {'action': 'local_vod'})
     add_folder('Sign in with code', {'action': 'codelogin'})
+    if signed_in():
+        add_folder('Account', {'action': 'account'})
     add_folder('Settings', {'action': 'settings'})
+    add_folder('Check for Updates', {'action': 'updates'})
     add_folder('About Me', {'action': 'about'})
     if linked:
         add_folder('Check account sources again', {'action': 'root'})
@@ -1077,7 +1090,12 @@ def add_source(action):
     if not all(data.values()):
         return show_sources()
     try:
-        account.Account().add_playlist(data)
+        progress = xbmcgui.DialogProgress()
+        progress.create('RoosterTV', 'Saving your IPTV source…')
+        try:
+            account.Account().add_playlist(data)
+        finally:
+            progress.close()
     except NuvioError:
         note('Playlist could not be saved. Check the details and try again.')
         return show_sources()
@@ -1092,7 +1110,10 @@ def show_root():
         return show_sources(unavailable=True)
     add_folder('Content & Discovery', {'action': 'sources'})
     add_folder('Local', {'action': 'local'})
+    if signed_in():
+        add_folder('Account', {'action': 'account'})
     add_folder('Settings', {'action': 'settings'})
+    add_folder('Check for Updates', {'action': 'updates'})
     add_folder('About Me', {'action': 'about'})
     add_folder('Feedback', {'action': 'feedback'})
     add_folder('Sign in with code', {'action': 'codelogin'})
@@ -1174,6 +1195,29 @@ def run():
         if action == 'root':
             if not params:
                 play_opening()
+            show_root()
+        elif action == 'account':
+            add_folder('Profile & Sync', {'action': 'sync'})
+            finish()
+        elif action in ('sync', 'profile'):
+            profile = profiles.Profile(nuvio.Backend())
+            if action == 'profile':
+                profile.edit()
+            row = profile.row()
+            icon = row.get('avatarUrl')
+            if not icon and row.get('avatarId'):
+                icon = next((a['url'] for a in profile.request('/avatars')['avatars'] if a['id'] == row['avatarId']), None)
+            add_folder('Profile Settings · ' + row['name'], {'action': 'profile'}, art={'thumb': icon} if icon else {})
+            add_folder('Sync now', {'action': 'sync'})
+            finish()
+        elif action == 'updates':
+            latest = nuvio.fetch(profiles.SITE + '/downloads/kodi/info')['version'].lstrip('v')
+            version = ADDON.getAddonInfo('version')
+            if tuple(map(int, latest.split('.'))) > tuple(map(int, version.split('.'))):
+                if xbmcgui.Dialog().yesno('RoosterTV ' + latest, 'Check for updates from installed Kodi repositories?'):
+                    xbmc.executebuiltin('UpdateAddonRepos')
+            else:
+                xbmcgui.Dialog().ok('RoosterTV', 'You are using the latest version.')
             show_root()
         elif action == 'sources':
             show_sources()
