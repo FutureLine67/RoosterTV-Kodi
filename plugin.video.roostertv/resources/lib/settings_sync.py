@@ -80,7 +80,7 @@ class SettingsSync:
         data = None if payload is None else json.dumps(payload).encode('utf8')
         request = urllib.request.Request(backend.url + ROUTE, data=data, method=method, headers={
             'apikey': backend.key, 'Authorization': 'Bearer ' + backend.token(),
-            'Content-Type': 'application/json'})
+            'Content-Type': 'application/json', 'User-Agent': 'RoosterTV-Kodi/1.10.5'})
         try:
             with urllib.request.urlopen(request, timeout=25) as response:
                 result = json.load(response)

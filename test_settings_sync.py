@@ -32,6 +32,18 @@ class PreferenceTests(unittest.TestCase):
     def slot(self, settings):
         return {'t':'str','v':json.dumps({'schemaVersion':1,'settings':settings})}
 
+    def test_backend_requests_identify_roostertv_instead_of_python(self):
+        from io import BytesIO
+        from contextlib import closing
+        def response(request, timeout):
+            self.assertEqual(request.get_header('User-agent'), 'RoosterTV-Kodi/1.10.5')
+            self.assertEqual(request.full_url, self.backend.url + sync.ROUTE)
+            self.assertEqual(timeout, 25)
+            return closing(BytesIO(b'{"revision": 1, "data": {}}'))
+        with patch.object(sync.urllib.request, 'urlopen', side_effect=response):
+            self.assertEqual(self.editor.request('GET')['revision'], 1)
+            self.assertEqual(self.editor.request('PUT', {'data': {}, 'baseRevision': 0})['revision'], 1)
+
     def test_guest_never_requests_or_reads_local_preferences(self):
         self.backend.ready.return_value = False
         self.editor.request = Mock()
