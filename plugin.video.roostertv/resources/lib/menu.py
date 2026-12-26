@@ -954,21 +954,22 @@ def show_local(edit=False):
         for station in market['stations']:
             call = station.get('callsign', '').upper().split('-')[0]
             city = station.get('location', '').split(',')[0].upper()
-            for feed in [station] + [s for s in station.get('subchannels', []) if s.get('network') != station.get('network')]:
-                network = feed.get('network', '').upper()
-                label = '{}  {} · {}'.format(feed.get('channel', ''), network, call)
-                found = False
-                for index, channel, text, words in available:
-                    exact = len(call) >= 3 and call in words
-                    affiliate = network in words or (' ' in network and network in text)
-                    if not ((feed is station and exact) or (affiliate and (exact or (len(city) > 2 and city in text)))):
-                        continue
-                    found = True
-                    logo = channel.get('logo') or ''
-                    add_play(label + '  |  ' + channel.get('name', ''), {'action': 'play_channel', 'i': index},
-                             art={'thumb': logo, 'icon': logo})
-                if not found:
-                    note_folder(label + '  |  No matching feed')
+            network = station.get('network', '').upper()
+            label = '{}  {} · {}'.format(station.get('channel', ''), network, call)
+            found = False
+            for index, channel, text, words in available:
+                exact = len(call) >= 3 and call in words
+                affiliate = network in words or (' ' in network and network in text)
+                if not (exact or (affiliate and city and len(city) > 2 and city in text)):
+                    continue
+                found = True
+                logo = channel.get('logo') or ''
+                add_play(label + '  |  ' + channel.get('name', ''), {'action': 'play_channel', 'i': index},
+                         art={'thumb': logo, 'icon': logo})
+            if not found:
+                note_folder(label + '  |  No matching feed')
+    else:
+        note_folder('No starred local channels · Star channels on the account dashboard')
     xbmcplugin.setContent(HANDLE, 'videos')
     finish()
 
