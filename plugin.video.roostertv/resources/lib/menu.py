@@ -137,6 +137,8 @@ def save_playback(progress, url, duration):
     try:
         with open(nuvio.profile_path('playback.json'), 'w', encoding='utf-8') as handle:
             json.dump(data, handle)
+        from resources.lib.connect_kodi import remember_source
+        remember_source(data)
     except Exception:
         pass
 
@@ -373,6 +375,10 @@ def play_channel_entry(channel):
         return
     resolve(url, channel.get('name') or 'Channel',
             art=channel.get('logo') or '', live=True)
+    station = channel.get('tvg_id') or channel.get('content_id') or nuvio.stream_id(url)
+    if station:
+        from resources.lib.connect_kodi import remember_source
+        remember_source({'live': True, 'station_id': str(station), 'url': url})
 
 
 def play_channel(index):
@@ -825,6 +831,7 @@ def play_vod_stream(media_type, ident, label, season=None, episode=None,
     progress = {
         'content_id': progress_id or ident,
         'content_type': media_type,
+        'connect_source': source_id,
         'season': season,
         'episode': episode,
     }
@@ -1105,6 +1112,7 @@ def add_source(action):
 
 
 def show_root():
+    add_folder('Rooster TV Connect', {'action': 'connect'})
     try:
         if not has_media_source():
             return show_sources()
@@ -1194,6 +1202,16 @@ def run():
     playback_actions = ('play', 'account_play', 'play_channel', 'play_channel_id')
     notify_actions = ('fav_add', 'fav_remove_id', 'lib_add', 'lib_remove', 'codelogin')
     try:
+        guest_gate = (nuvio._read_json(nuvio.profile_path('connect-gate.json')) or {}).get('guest')
+        if action == 'connect' or guest_gate is True:
+            from resources.lib.connect_kodi import show_connect
+            from resources.lib.connect import ConnectError
+            try:
+                show_connect()
+            except ConnectError as error:
+                xbmcgui.Dialog().ok('Rooster TV Connect', str(error))
+            finish()
+            return
         if action == 'root':
             if not params:
                 play_opening()

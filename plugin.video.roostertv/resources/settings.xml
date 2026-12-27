@@ -125,5 +125,14 @@
                 </setting>
             </group>
         </category>
+        <category id="connect" label="Rooster TV Connect">
+            <group id="90">
+                <setting id="connect_enabled" type="boolean" label="Receive on this Kodi device"><level>0</level><default>true</default><control type="toggle"/></setting>
+                <setting id="connect_name" type="string" label="Receiver name"><level>0</level><default>RoosterTV Kodi</default><constraints><allowempty>false</allowempty></constraints><control type="edit" format="string"/></setting>
+                <setting id="connect_info_title" type="boolean" label="Show title in stream information"><level>0</level><default>true</default><control type="toggle"/></setting>
+                <setting id="connect_info_time" type="boolean" label="Show position and duration"><level>0</level><default>true</default><control type="toggle"/></setting>
+                <setting id="connect_autoplay" type="boolean" label="Auto play while this remote remains connected"><level>0</level><default>true</default><control type="toggle"/></setting>
+            </group>
+        </category>
     </section>
 </settings>

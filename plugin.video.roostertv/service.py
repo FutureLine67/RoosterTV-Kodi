@@ -23,6 +23,7 @@ if ADDON_PATH not in sys.path:
 
 from resources.lib import nuvio
 from resources.lib.settings_sync import SettingsSync
+from resources.lib.connect_kodi import KodiService
 from resources.lib.nuvio import NuvioError
 
 POLL_SECONDS = 3
@@ -104,7 +105,9 @@ def send_progress(item, sample):
         'progress_key': key,
     }
     try:
-        nuvio.Backend().push_progress(entry)
+        backend = nuvio.Backend()
+        backend.profile = item.get('_owner_profile', backend.profile)
+        backend.push_progress(entry)
         xbmc.log('RoosterTV sync: progress saved for %s' % content_id, xbmc.LOGINFO)
     except NuvioError as error:
         xbmc.log('RoosterTV sync: progress not saved. %s' % error, xbmc.LOGWARNING)
@@ -113,6 +116,17 @@ def send_progress(item, sample):
 
 
 class LiveBufferPlayer(xbmc.Player):
+    connect_end_reason = None
+
+    def onPlayBackEnded(self):
+        self.connect_end_reason = "ended"
+
+    def onPlayBackStopped(self):
+        self.connect_end_reason = "stopped"
+
+    def onPlayBackError(self):
+        self.connect_end_reason = "error"
+
     def onAVStarted(self):
         # Only pre-roll live items our add-on resolved. Never toggle other players.
         try:
@@ -138,6 +152,7 @@ class LiveBufferPlayer(xbmc.Player):
 def run():
     monitor = xbmc.Monitor()
     player = LiveBufferPlayer()
+    connect = KodiService(player)
     item = None
     sample = None
     playing = False
@@ -146,6 +161,7 @@ def run():
     last_sent = ''
     preferences_due = 0.0
     while not monitor.abortRequested():
+        connect.tick()
         try:
             active = player.isPlayingVideo()
         except Exception:
@@ -161,7 +177,7 @@ def run():
                 playing_file = player.getPlayingFile()
             except Exception:
                 playing_file = ''
-            saved = load_playback()
+            saved = None if connect.adapter.owned else load_playback()
             if not saved or not same_stream(playing_file, saved.get('url')):
                 if playing:
                     send_progress(item, sample)
@@ -171,7 +187,7 @@ def run():
                 paused = False
             else:
                 if not playing:
-                    item = saved
+                    item = dict(saved, _owner_profile=nuvio.Backend().profile_id())
                     sample = None
                     playing = True
                     paused = False
@@ -211,6 +227,7 @@ def run():
             break
     if playing:
         send_progress(item, sample)
+    connect.close()
 
 
 if __name__ == '__main__':
