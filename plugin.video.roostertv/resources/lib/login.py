@@ -18,16 +18,16 @@ import xbmcgui
 from resources.lib import nuvio
 from resources.lib.nuvio import NuvioError
 
-SIGN_IN_LINK = 'https://roostertv-app.nolanslab.cc/tv-login'
+SIGN_IN_LINK = 'https://roostertv.app/link'
 WAIT_SECONDS = 300
 
 
 def _backend_url():
-    return nuvio.setting('backend_url', nuvio.DEFAULT_BACKEND_URL).rstrip('/')
+    return nuvio.DEFAULT_BACKEND_URL
 
 
 def _key():
-    return nuvio.setting('publishable_key', nuvio.DEFAULT_PUBLISHABLE_KEY)
+    return nuvio.DEFAULT_PUBLISHABLE_KEY
 
 
 def _rpc(name, payload):

@@ -17,12 +17,13 @@ from resources.lib.nuvio import NuvioError
 CLOUD_PATH = '/functions/v1/livetv-cloud/v1'
 # Live HLS goes through the RoosterTV edge proxy. It sends the provider request
 # from the server, so a provider block on the player does not stop a channel.
-HLS_PROXY = 'https://roostertv-api.nolanslab.cc/api/livetv/hls'
+HLS_PROXY = 'https://api.roostertv.app/api/livetv/hls'
 SOURCES_TTL = 300
 CHANNELS_TTL = 600
 CATALOG_TTL = 600
 
 EPISODE_RE = re.compile(r'(?i)\bS(\d{1,2})\s*[ ._-]?E(\d{1,3})\b')
+VODSTACK_URL_RE = re.compile(r'(?:/manifest\.json|\.json)(?:$|[?#])', re.I)
 EPISODE_RE_X = re.compile(r'(?i)\b(\d{1,2})x(\d{1,3})\b')
 YEAR_RE = re.compile(r'\((\d{4})\)')
 VIDEO_EXT = ('mp4', 'mkv', 'avi', 'mov', 'm4v', 'webm', 'wmv', 'flv', 'mpg', 'mpeg')
@@ -43,17 +44,28 @@ class Account(object):
     def _stamp(self, value):
         return '%s|%s|%s' % (self.backend.url, self.backend.profile, value)
 
-    def sources(self):
-        stamp = self._stamp('sources')
-        cached = nuvio.cache_get('account_sources', SOURCES_TTL, stamp)
+    def sources(self, refresh=False):
+        identity = hashlib.sha256(self.backend.token().encode('utf-8')).hexdigest()
+        stamp = self._stamp('sources:' + identity)
+        cached = None if refresh else nuvio.cache_get('account_sources', SOURCES_TTL, stamp)
         if cached is not None:
             return cached
-        answer = self.api('/playlists')
+        answer = self.api('/playlists', timeout=12)
         rows = answer.get('playlists') if isinstance(answer, dict) else None
-        rows = [row for row in rows if isinstance(row, dict) and row.get('id')] \
-            if isinstance(rows, list) else []
+        if not isinstance(rows, list):
+            raise NuvioError('Could not read the account playlists.')
+        rows = [row for row in rows if isinstance(row, dict) and row.get('id')]
         nuvio.cache_put('account_sources', rows, stamp)
         return rows
+
+    def add_playlist(self, data):
+        answer = nuvio.fetch(self.backend.url + CLOUD_PATH + '/playlists',
+                             headers={'apikey': self.backend.key,
+                                      'Authorization': 'Bearer ' + self.backend.token()},
+                             data=data)
+        if not isinstance(answer, dict) or not answer.get('playlist'):
+            raise NuvioError('Could not save the playlist.')
+        nuvio.cache_put('account_sources', None)
 
     def source(self, want):
         """The first enabled source that can supply live TV or on demand."""
@@ -102,6 +114,67 @@ class Account(object):
         if kind == 'live':
             return HLS_PROXY + '?ticket=' + ticket
         return '%s%s/stream?ticket=%s' % (self.backend.url, CLOUD_PATH, ticket)
+
+
+def _vodstack_id(url):
+    return 'vodstack:' + hashlib.sha1((url or '').encode('utf-8')).hexdigest()[:16]
+
+
+def vod_sources(account=None, include_manual=True):
+    """Every on-demand source in the account: playlists and VODStack add-ons."""
+    account = account or Account()
+    rows = []
+    for source in account.sources():
+        if source.get('enabled') is False or source.get('importVod') is False:
+            continue
+        kind = source.get('type') or ''
+        source_id = source.get('id') or ''
+        if kind not in ('xtream', 'm3u') or not source_id:
+            continue
+        rows.append({
+            'id': source_id,
+            'name': source.get('name') or ('Xtream' if kind == 'xtream' else 'M3U'),
+            'type': kind,
+            'source': source,
+            'url': '',
+        })
+    try:
+        addons = account.backend.vodstack_addons()
+    except NuvioError:
+        addons = []
+    for addon in addons:
+        url = str(addon.get('url') or '').strip()
+        if not url or not VODSTACK_URL_RE.search(url):
+            continue
+        rows.append({
+            'id': _vodstack_id(url),
+            'name': addon.get('name') or urllib.parse.urlsplit(url).netloc or 'VODStack',
+            'type': 'vodstack',
+            'source': None,
+            'url': url,
+        })
+    if include_manual:
+        url = nuvio.setting('addon_url')
+        if url and not any(row.get('url') == url for row in rows):
+            rows.append({
+                'id': _vodstack_id(url),
+                'name': 'VODStack',
+                'type': 'vodstack',
+                'source': None,
+                'url': url,
+            })
+    return rows
+
+
+def vod_source(source_id='', account=None, include_manual=True):
+    """One on-demand source by id, or the first source."""
+    rows = vod_sources(account, include_manual=include_manual)
+    if source_id:
+        for row in rows:
+            if row.get('id') == source_id:
+                return row
+        return None
+    return rows[0] if rows else None
 
 
 def _int(value, default=0):

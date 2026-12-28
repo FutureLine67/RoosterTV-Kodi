@@ -22,6 +22,7 @@ if ADDON_PATH not in sys.path:
     sys.path.insert(0, ADDON_PATH)
 
 from resources.lib import nuvio
+from resources.lib.settings_sync import SettingsSync
 from resources.lib.nuvio import NuvioError
 
 POLL_SECONDS = 3
@@ -71,6 +72,8 @@ def number(getter):
 
 
 def send_progress(item, sample):
+    if not nuvio.ADDON.getSettingBool('write_progress'):
+        return
     if not item or not sample:
         return
     position = int(sample.get('position') or 0)
@@ -133,8 +136,6 @@ class LiveBufferPlayer(xbmc.Player):
 
 
 def run():
-    if not nuvio.setting('write_progress', 'true').lower() in ('true', '1', 'yes'):
-        return
     monitor = xbmc.Monitor()
     player = LiveBufferPlayer()
     item = None
@@ -143,11 +144,18 @@ def run():
     paused = False
     sent_at = 0.0
     last_sent = ''
+    preferences_due = 0.0
     while not monitor.abortRequested():
         try:
             active = player.isPlayingVideo()
         except Exception:
             active = False
+        if not active and time.monotonic() >= preferences_due:
+            preferences_due = time.monotonic() + 300
+            try:
+                SettingsSync().sync()
+            except NuvioError as error:
+                xbmc.log('RoosterTV preferences: %s' % error, xbmc.LOGWARNING)
         if active:
             try:
                 playing_file = player.getPlayingFile()
