@@ -135,8 +135,8 @@ class Backend(object):
     """Self-host backend: sign-in, watch progress and library items."""
 
     def __init__(self):
-        self.url = setting('backend_url', DEFAULT_BACKEND_URL).rstrip('/')
-        self.key = setting('publishable_key', DEFAULT_PUBLISHABLE_KEY)
+        self.url = 'https://api.roostertv.app'
+        self.key = DEFAULT_PUBLISHABLE_KEY
         self.profile = setting('profile_id', '1')
 
     def configured(self):
@@ -192,7 +192,7 @@ class Backend(object):
             value = int(self.profile)
         except (TypeError, ValueError):
             value = 1
-        return value if 1 <= value <= 6 else 1
+        return value if 1 <= value <= 2147483647 else 1
 
     def rpc(self, name, payload, timeout=20):
         url = '%s/rest/v1/rpc/%s' % (self.url, name)
@@ -405,7 +405,7 @@ class Vod(object):
             return answer
         return {}
 
-    def stream(self, media_type, item_id, season=None, episode=None):
+    def streams(self, media_type, item_id, season=None, episode=None):
         ident = item_id
         if season is not None and episode is not None and str(item_id).startswith('tt'):
             ident = '%s:%s:%s' % (item_id, season, episode)
@@ -413,10 +413,11 @@ class Vod(object):
                                         urllib.parse.quote(ident, safe=':'))
         answer = fetch(url)
         streams = (answer or {}).get('streams') or [] if isinstance(answer, dict) else []
-        for stream in streams:
-            if isinstance(stream, dict) and stream.get('url'):
-                return stream['url']
-        return ''
+        return [stream for stream in streams if isinstance(stream, dict) and stream.get('url')]
+
+    def stream(self, media_type, item_id, season=None, episode=None):
+        streams = self.streams(media_type, item_id, season, episode)
+        return streams[0]['url'] if streams else ''
 
 
 ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')

@@ -109,11 +109,34 @@ def send_progress(item, sample):
         xbmc.log('RoosterTV sync: progress not saved. %s' % error, xbmc.LOGWARNING)
 
 
+class LiveBufferPlayer(xbmc.Player):
+    def onAVStarted(self):
+        # Only pre-roll live items our add-on resolved. Never toggle other players.
+        try:
+            seconds = min(15, int(ADDON.getSetting('live_buffer') or 0))
+            if seconds <= 0 or self.getPlayingItem().getProperty('RoosterTV.Live') != 'true':
+                return
+            source = self.getPlayingFile()
+            if xbmc.getCondVisibility('Player.Paused'):
+                return
+            self.pause()
+            monitor = xbmc.Monitor()
+            for _ in range(seconds * 4):
+                if monitor.waitForAbort(0.25) or not self.isPlayingVideo() or self.getPlayingFile() != source:
+                    return
+                if not xbmc.getCondVisibility('Player.Paused'):
+                    return
+            if self.getPlayingItem().getProperty('RoosterTV.Live') == 'true':
+                self.pause()
+        except (RuntimeError, ValueError, AttributeError):
+            return
+
+
 def run():
     if not nuvio.setting('write_progress', 'true').lower() in ('true', '1', 'yes'):
         return
     monitor = xbmc.Monitor()
-    player = xbmc.Player()
+    player = LiveBufferPlayer()
     item = None
     sample = None
     playing = False

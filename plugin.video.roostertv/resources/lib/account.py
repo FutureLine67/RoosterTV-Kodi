@@ -11,6 +11,7 @@ import re
 import urllib.parse
 
 from resources.lib import nuvio
+from resources.lib import m3u
 from resources.lib.nuvio import NuvioError
 
 CLOUD_PATH = '/functions/v1/livetv-cloud/v1'
@@ -121,13 +122,13 @@ def live_channels(account=None):
     stamp = account._stamp('live|' + source_id)
     cached = nuvio.cache_get('account_live', CHANNELS_TTL, stamp)
     if cached is not None:
-        return cached
+        return [dict(row, favorite_source_id=source.get('favoriteSourceId') or '') for row in cached]
     if source.get('type') == 'm3u':
         rows = [row for row in _m3u_rows(account, source) if _m3u_kind(row) == 'live']
     else:
         rows = _xtream_channels(account, source_id)
     nuvio.cache_put('account_live', rows, stamp)
-    return rows
+    return [dict(row, favorite_source_id=source.get('favoriteSourceId') or '') for row in rows]
 
 
 def _xtream_channels(account, source_id):
@@ -168,11 +169,12 @@ def _m3u_rows(account, source):
     source_id = source.get('id') or ''
     stamp = account._stamp('m3u|' + source_id)
     cached = nuvio.cache_get('account_m3u', CATALOG_TTL, stamp)
-    if cached is not None:
-        return cached
-    rows = nuvio.parse_playlist(_m3u_text(account, source_id))
-    nuvio.cache_put('account_m3u', rows, stamp)
-    return rows
+    if cached is None:
+        cached = nuvio.parse_playlist(_m3u_text(account, source_id))
+        nuvio.cache_put('account_m3u', cached, stamp)
+    return [dict(row, source_id=source_id,
+                 content_id=m3u.live_content_id_from(source_id, None, row.get('url') or ''))
+            for row in cached]
 
 
 def _entry_id(url):

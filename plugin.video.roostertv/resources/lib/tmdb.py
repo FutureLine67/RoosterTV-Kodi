@@ -52,7 +52,7 @@ def _call(api_key, path, params):
     return nuvio.fetch(BASE + path + '?' + urllib.parse.urlencode(query), timeout=20)
 
 
-def _search(api_key, name, year, media_type):
+def _search(api_key, name, year, media_type, exact=False):
     movie = media_type == 'movie'
     path = '/search/movie' if movie else '/search/tv'
     params = {'query': name, 'include_adult': 'false'}
@@ -64,6 +64,14 @@ def _search(api_key, name, year, media_type):
         return ''
     best = rows[0]
     wanted = name.strip().lower()
+    if exact:
+        matches = [row for row in rows if isinstance(row, dict) and any(
+            str(row.get(key) or '').strip().lower() == wanted
+            for key in ('title', 'name', 'original_title', 'original_name'))]
+        if len(matches) != 1:
+            return ''
+        best = matches[0]
+        rows = []
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -82,7 +90,7 @@ def _search(api_key, name, year, media_type):
     return 'tmdb:%s' % ident
 
 
-def resolve(ident, name, year='', media_type='movie', imdb='', tmdb_id=''):
+def resolve(ident, name, year='', media_type='movie', imdb='', tmdb_id='', exact=False):
     """The account content id for a title, or '' when it cannot be found."""
     given = id_from_fields(imdb, tmdb_id)
     if given:
@@ -94,6 +102,8 @@ def resolve(ident, name, year='', media_type='movie', imdb='', tmdb_id=''):
     if not ident or not name:
         return ''
     map_key = '%s|%s' % (media_type, ident)
+    if exact:
+        map_key = 'exact|' + map_key
     cache = _read_cache()
     saved = cache.get(map_key)
     if saved:
@@ -105,7 +115,7 @@ def resolve(ident, name, year='', media_type='movie', imdb='', tmdb_id=''):
     if not api_key:
         return ''
     try:
-        found = _search(api_key, name.strip(), (year or '').strip(), media_type)
+        found = _search(api_key, name.strip(), (year or '').strip(), media_type, exact=exact)
     except Exception:
         found = ''
     if found:
