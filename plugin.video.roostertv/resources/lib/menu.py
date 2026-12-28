@@ -1332,45 +1332,6 @@ def open_settings():
     xbmc.executebuiltin('Container.Refresh')
 
 
-def play_opening():
-    """Play only on entry to the add-on, never for a widget or an active stream."""
-    try:
-        if not xbmc.getCondVisibility('Window.IsActive(videos)'):
-            return
-        player = xbmc.Player()
-        if player.isPlaying():
-            return
-        window = xbmcgui.Window(10000)
-        key = 'plugin.video.roostertv.opening'
-        now = time.monotonic()
-        previous = float(window.getProperty(key) or 0)
-        if previous and 0 <= now - previous < 30:
-            return
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rooster-tv-opening.mp4')
-        path = os.path.normpath(path)
-        if not os.path.isfile(path):
-            return
-        window.setProperty(key, str(now))
-        item = xbmcgui.ListItem(label='RoosterTV', path=path)
-        item.setContentLookup(False)
-        item.setMimeType('video/mp4')
-        player.play(path, item, windowed=False)
-        # Bound the startup wait and never stop a channel selected during playback.
-        monitor = xbmc.Monitor()
-        started = False
-        while time.monotonic() - now < 6 and not monitor.waitForAbort(0.1):
-            if player.isPlayingVideo():
-                if player.getPlayingFile() != path:
-                    return
-                started = True
-            elif started or time.monotonic() - now > 2:
-                return
-        if started and player.isPlayingVideo() and player.getPlayingFile() == path:
-            player.stop()
-    except Exception as exc:
-        xbmc.log('RoosterTV opening unavailable: %s' % exc, xbmc.LOGDEBUG)
-
-
 def run():
     params = {}
     if len(sys.argv) > 2 and sys.argv[2]:
