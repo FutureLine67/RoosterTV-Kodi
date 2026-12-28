@@ -1,0 +1,40 @@
+name: RoosterTV Kodi Connect prerelease
+
+on:
+  push:
+    branches: ["release/connect-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/test-build.yml
+    with:
+      ref: ${{ github.sha }}
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RoosterTV-Kodi-test
+          path: artifacts
+      - name: Publish tested Kodi prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -f artifacts/plugin.video.roostertv.zip
+          unzip -t artifacts/plugin.video.roostertv.zip
+          mv artifacts/plugin.video.roostertv.zip artifacts/plugin.video.roostertv-1.10.9-connect.zip
+          (cd artifacts && sha256sum *.zip > SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          Kodi 1.10.9 Connect preview: receiver, remote, guest codes, local consent, profile-isolated history, direct stream handoff and connected Up Next.
+
+          This prerelease passed automated Python tests and package checks. Kodi hardware playback and cross-device pairing still require device testing. No transcoding or video relay is included; incompatible sources stay on the sending device. TV-source lookup is limited to a bounded cache of recently opened exact items. Early successor lookup currently supports addon episode metadata with known source provenance. Watch-event retries survive temporary network failure while the Kodi service remains running, but are not durable across a service/process restart.
+          NOTES
+          gh release create "kodi-connect-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" artifacts/*.zip artifacts/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Kodi 1.10.9 Connect preview" --notes-file notes.md --prerelease
